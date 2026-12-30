@@ -1,0 +1,8 @@
+{
+  // Cloudflare Workers settings. KeeferForge is a plain website with no server
+  // code, so this only says which files to publish.
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  "name": "keeferforge",               // must match the project name in Cloudflare
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./" }      // publish this folder, except what .assetsignore lists
+}
