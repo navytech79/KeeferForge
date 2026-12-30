@@ -963,9 +963,13 @@ const layout = async (sid, t, rows, info) => { const need = t.cols.filter(c => !
    2. send this device's waiting changes
    3. replace this device's copy with what the sheet says */
 const syncTable = async (sid, t, info, first) => { const rows = await readTab(sid, t.tab), {head, at} = await layout(sid, t, rows, info), got = {}, place = {}, fresh = [];
+  // When a sheet is first linked, a row without an ID may be an entry this device already has
+  // (say, from a copy of the same sheet). "twins" groups those by content so they pair up instead of doubling.
+  const same = v => JSON.stringify([v.day, v.meal, v.name, v.amt || '', String(v.cal ?? '')]), inSheet = new Set(rows.map(x => x[at.id])), twins = {};
+  if (first && t.tab === 'Daily Log') for (const [id, v] of Object.entries(items)) if (v.k === 'f' && !v.who && !inSheet.has(id)) (twins[same(v)] = twins[same(v)] || []).push(id);
   for (let i = head + 1; i < rows.length; i++) { const cell = k => rows[i][at[k]] ?? '', r = Object.fromEntries(t.cols.map(([k, , , type]) => [k, type === 'd' ? readDay(cell(k)) : type === 'n' ? readNum(cell(k)) : String(cell(k)).trim()]));
     if (!t.ok(r)) continue; let {id, ...v} = r;
-    if (!/^[\w-]{1,90}$/.test(id) || place[id] != null) { id = newId(t.kinds[0]) + i; fresh.push({range:`'${t.tab}'!${letter(at.id)}${i + 1}`, values:[[lit(id)]]}); }   // typed in the sheet, or a copied row
+    if (!/^[\w-]{1,90}$/.test(id) || place[id] != null) { id = twins[same(r)]?.shift() || newId(t.kinds[0]) + i; fresh.push({range:`'${t.tab}'!${letter(at.id)}${i + 1}`, values:[[lit(id)]]}); }   // typed in the sheet, or a copied row
     place[id] = i; const old = items[id]; v.at = old?.at || (v.day ? toDate(v.day).getTime() + 4e7 + i * 1000 : Date.now()); const x = t.make(v, old); if (x) got[id] = x; }
   await write(sid, fresh);
   const local = Object.entries(items).filter(([, v]) => t.kinds.includes(v.k) && !v.who);
