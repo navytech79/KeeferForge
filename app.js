@@ -873,7 +873,9 @@ document.addEventListener('submit', ev => { ev.preventDefault(); const val = id 
    row, and a fix made in the sheet shows up here at the next sync.
    Permission is limited to files made by this app or picked by the person.
    ===================================================================== */
-const GOOGLE = {client:'', key:''};                      // from Google Cloud; both are public by design
+// From the KeeferForge project in Google Cloud. Both are public by design: Google
+// only accepts them from this site's address, and neither one opens anyone's files.
+const GOOGLE = {client:'339505318501-rnt421ik3364alj912qoh2qqeir4ivga.apps.googleusercontent.com', key:'AIzaSyBXRW0NVH-P6dSMxaMj4y3K0QeI2xcjF4Q'};
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const GKEY = 'keeferforge-google';
 // g.food and g.work = {id, name}; g.out = ids changed here but not yet in the sheet, with their kind;
