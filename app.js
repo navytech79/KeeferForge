@@ -26,7 +26,7 @@ const front = (o = {}) => ({n:[120,43], h:[120,93], o:[0,-19], H:[[146,88],[94,8
    dose: r = repetitions or s = seconds held; side = do both sides
    v: view options (f = front view, wall/chair/dumbbell/band props, box = zoom)
    These 29 were hand-picked for posture and home use. About 1,800 more come
-   from core.json and written.json, loaded in Section 9. */
+   from core.json and written.json, loaded in Section 10. */
 const EX = [
  {id:'chin',name:'Chin tuck',type:'str',reg:['neck'],dose:{r:10},cue:['Sit or stand tall, looking straight ahead.','Glide your chin straight back, as if making a double chin.','Hold 3 seconds, then let go. Don’t tip your head down.'],a:stand({o:[11,-17]}),b:stand({o:[0,-19]}),v:{box:'60 -6 100 100'}},
  {id:'squeeze',name:'Shoulder blade squeeze',type:'str',reg:['upper'],dose:{r:12},cue:['Bend your elbows and keep them by your sides.','Draw your shoulder blades back and down together.','Hold 3 seconds. Keep your shoulders away from your ears.'],a:stand({H:[[138,64],[134,64]]}),b:stand({H:[[112,70],[108,70]]}),v:{box:'50 -10 120 120'}},
@@ -206,7 +206,7 @@ const newId = k => k + Date.now().toString(36) + Math.random().toString(36).slic
 /* =====================================================================
    SECTION 4 - SAVING
    Everything is kept in this browser's own storage on this device. "items"
-   maps a record's id to the record. Google Sheets syncing will build on this.
+   maps a record's id to the record. Section 9 copies them to Google Sheets.
    ===================================================================== */
 let items = {}, ready = false;
 const KEY = 'keeferforge-v1';
@@ -214,7 +214,7 @@ try { items = JSON.parse(localStorage.getItem(KEY))?.items || {}; } catch {}    
 const note = t => { $('#note').textContent = t; };
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({items})); note(''); return true; } catch { note('This couldn’t be saved. Your browser’s storage may be full or blocked, so download a backup from Account.'); return false; } };
 // Save (or, with null, delete) one record
-const put = (id, val) => { if (val) items[id] = val; else delete items[id]; keep(); };
+const put = (id, val) => { const old = items[id]; if (val) items[id] = val; else delete items[id]; keep(); changed(id, val, old); };
 const connect = async () => { ready = true; render();
   try { await navigator.storage?.persist?.(); } catch {} };                          // ask the browser not to clear our data
 // If the app is open in two tabs, pick up what the other one saved
@@ -236,7 +236,7 @@ const clean = data => { const out = {}, n = v => v === '' || v == null ? v : Num
   return out; };
 const restore = text => { let got; try { got = clean(JSON.parse(text)); } catch { return 'That doesn’t look like a KeeferForge backup.'; }
   const n = Object.keys(got).length; if (!n) return 'No records found in that backup.';
-  items = {...items, ...got}; return keep() ? `Restored ${n} ${n === 1 ? 'record' : 'records'}.` : 'Your browser wouldn’t save the backup.'; };
+  items = {...items, ...got}; for (const id in got) changed(id, got[id]); return keep() ? `Restored ${n} ${n === 1 ? 'record' : 'records'}.` : 'Your browser wouldn’t save the backup.'; };
 
 /* Several people can share one device. "who" is the active person ('' is the
    first one); their records carry who, and their profile has its own id. */
@@ -425,6 +425,7 @@ const setup = () => { const d = draft, own = who || people().length ? ' for ' + 
  // Which sections this view shows; first-time setup shows them all
  const views = {plan:['goal','lvl','time','skip'], why:['why','safe']}, on = k => !d.view || views[d.view].includes(k), part = (k, ...a) => on(k) ? sec(k, ...a) : '';
  return `<section class="hero"><h1>${d.view === 'why' ? 'Pain and doctor’s advice' : prof() ? 'Adjust plan' : 'Set up a plan'}${own}</h1><p>Tap a section to open or close it.</p></section><div class="pad">
+ ${GOOGLE.client && !d.view && !prof() && !who ? `<div style="padding-top:14px">${sec('a-google', 'Save to Google', linked() || signedIn() ? gSum() : 'Used KeeferForge before? Sign in to get your plan back', gBox)}</div>` : ''}
  ${d.view ? '' : `<button class="txt" style="margin:8px 0 0 -8px" data-act="secall">${SECS.every(isOpen) ? 'Close all' : 'Open all'}</button>`}
  ${part('why', 'Pain or doctor’s advice', whySum(d), () => `<label for="say">What’s bothering you? (optional)</label><textarea id="say" data-in="say" placeholder="My doctor says my posture is what’s bothering my back">${esc(d.text)}</textarea>${d.text ? '' : '<button class="txt" data-act="example">Use that example</button>'}<h3>I’ll plan around</h3><p class="soft">Picked from your words. Tap to change.</p><div class="chips" id="areas">${areaChips()}</div>`)}
  ${part('goal', 'Main goal', FOCUS[d.focus], () => `<div class="chips" id="goals">${goalChips()}</div>`)}
@@ -568,21 +569,23 @@ const targets = (nut, resting) => { const t = {...bodyInfo(), ...Object.fromEntr
 let FOODS = null, asked = false;
 const getFoods = async () => { if (asked) return; asked = true; const l = await load('foods.json'); if (!l) asked = false;
   FOODS = l && l.map(f => ({id:f[0], name:f[1], rank:f[2], per:f.slice(3, 10), size:f[10], text:(f[1] + ' ' + f[11]).toLowerCase()})); if (tab === 'Food') { shown = shown || 'x'; const y = scrollY; render(); scrollTo(0, y); } };
-const foodBy = id => FOODS?.find(f => f.id === id);
+// Foods from the person's own library. Amounts are per serving, so one serving is stored as "100 g"
+const libFoods = () => (who ? [] : g.lib || []).map(f => ({...f, lib:true, rank:3, size:[[f.size, 100]], text:(f.name + ' ' + f.brand).toLowerCase()}));
+const foodBy = id => /^lib-/.test(id) ? libFoods().find(f => f.id === id) : FOODS?.find(f => f.id === id);
 // Best matches first: common foods, then names that start with the word, then shorter names
 const seek = q => { const words = q.toLowerCase().split(/[\s,]+/).filter(Boolean).map(w => w.length > 3 ? w.replace(/(?<!s)s$/, '') : w); if (!words.length || !FOODS) return [];
-  return FOODS.flatMap(f => { let pts = (2 - f.rank) * 5 + f.name.length / 20;
+  return [...libFoods(), ...FOODS].flatMap(f => { let pts = (2 - f.rank) * 5 + f.name.length / 20;
     if (/uncooked|unprepared|dry,? mix|dehydrated|condensed/i.test(f.name) || (/\braw\b/i.test(f.name) && /beef|chicken|pork|turkey|fish|lamb|egg|shrimp|bacon/i.test(f.name))) pts += 2.5;   // people usually eat it cooked
     for (const w of words) { const at = f.text.indexOf(w); if (at < 0) return []; if (at && /[a-z]/.test(f.text[at - 1])) pts += 6; }   // found mid-word: likely a poor match
     if (!f.text.startsWith(words[0])) pts += 4; return [[pts, f]]; }).sort((a, b) => a[0] - b[0]).slice(0, 20).map(x => x[1]); };
-const sizes = f => [...f.size, ['100 g', 100], ['gram', 1], ['ounce', 28.35]];   // serving choices with their weight in grams
+const sizes = f => f.lib ? f.size : [...f.size, ['100 g', 100], ['gram', 1], ['ounce', 28.35]];   // serving choices with their weight in grams
 // Nutrition for q servings of size i; '' where USDA has no figure
 const worth = (f, q, i) => { const g = (+q || 0) * (sizes(f)[i] || sizes(f)[0])[1]; return Object.fromEntries(NUT.map(([k], n) => [k, f.per[n] == null ? '' : k === 'cal' || k === 'na' ? Math.round(f.per[n] * g / 100) : Math.round(f.per[n] * g / 10) / 10])); };
 const facts = v => `<div class="facts">${NUT.slice(0, 4).map(([k, l, u]) => `<div><b>${v[k] === '' || v[k] == null ? '–' : num(v[k])}${u && v[k] !== '' ? ' ' + u : ''}</b><span>${l}</span></div>`).join('')}</div>`;
 const mealPick = m => `<label for="fmeal">Meal</label><select id="fmeal">${[...new Set([...meals(), ...(m ? [m] : [])])].map(x => `<option ${(m || guess()) === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
 const noteBox = n => `<label for="fnote" style="margin-top:12px">Note (optional)</label><input id="fnote" maxlength="300" value="${esc(n)}" autocomplete="off">`;
 const foodHits = () => { if (!fq.trim()) return ''; if (!FOODS) return `<p class="soft">${asked ? 'Loading foods…' : 'The food list couldn’t load. You can still type a food in yourself.'}</p>`;
-  const l = seek(fq); return l.length ? `<ul class="list">${l.map(f => `<li><div class="grow"><h3>${esc(f.name)}</h3><span class="soft small">${sizes(f)[0][0]}: ${num(worth(f, 1, 0).cal)} cal, ${num(worth(f, 1, 0).pro)} g protein</span></div><button data-act="pickfood" data-v="${f.id}">Choose</button></li>`).join('')}</ul>` : '<p>No match. Try a simpler word, or type it in yourself.</p>'; };
+  const l = seek(fq); return l.length ? `<ul class="list">${l.map(f => `<li><div class="grow"><h3>${esc(f.name)}</h3><span class="soft small">${f.lib ? 'My library. ' : ''}${esc(sizes(f)[0][0])}: ${num(worth(f, 1, 0).cal)} cal, ${num(worth(f, 1, 0).pro)} g protein</span></div><button data-act="pickfood" data-v="${f.id}">Choose</button></li>`).join('')}</ul>` : '<p>No match. Try a simpler word, or type it in yourself.</p>'; };
 
 // One line of the daily totals: what was eaten, the suggested amount, and a bar
 const nutRow = ([k, l, u], sum, t) => { const cap = k === 'sat' || k === 'na', pct = t[k] ? sum[k] / t[k] * 100 : 0;
@@ -600,8 +603,8 @@ const food = () => { if (nd) return goals(); getFoods(); const L = all('f').filt
  ${gaps ? `<p class="small soft">${gaps} ${gaps === 1 ? 'entry is' : 'entries are'} missing some amounts, so your real totals may be higher.</p>` : ''}
  <p class="small soft" style="margin-bottom:4px">Suggested amounts: ${t.from.toLowerCase()}.</p><button data-act="goals">Change suggested amounts</button>
  <h2>${e ? 'Edit food' : 'Add food'}</h2>
- ${f1 ? `<div class="pickfood"><h3>${esc(f1.name)}</h3><div class="two" style="margin-top:12px"><div><label for="pfq">How many</label><input id="pfq" type="number" inputmode="decimal" min="0" max="5000" step="any" data-in="pf" data-f="q" value="${esc(food1.q)}"></div><div><label for="pfi">Serving</label><select id="pfi" data-in="pf" data-f="i">${sizes(f1).map(([l, g], i) => `<option value="${i}" ${i === +food1.i ? 'selected' : ''}>${esc(l)}${/ g$|gram|ounce/.test(l) ? '' : ` (${num(g)} g)`}</option>`).join('')}</select></div></div><div id="pfacts">${facts(worth(f1, food1.q, food1.i))}</div>${mealPick(e?.meal)}${noteBox(e?.note)}<button class="go" style="margin-top:14px" data-act="savefood">${e ? 'Save' : 'Add to ' + nice(foodDay).toLowerCase()}</button><button class="txt" data-act="stopedit">Cancel</button></div>`
- : own || (e && !e.f) ? `<form data-form="food"><div><label for="fname">What did you have?</label><input id="fname" required maxlength="120" value="${esc(e?.name)}" autocomplete="off"></div>${`<div>${mealPick(e?.meal)}</div>`}<p class="soft small">Copy these from the label for the amount you ate. Leave blank anything you don’t know.</p>
+ ${f1 ? `<div class="pickfood"><h3>${esc(f1.name)}</h3><div class="two" style="margin-top:12px"><div><label for="pfq">How many</label><input id="pfq" type="number" inputmode="decimal" min="0" max="5000" step="any" data-in="pf" data-f="q" value="${esc(food1.q)}"></div><div><label for="pfi">Serving</label><select id="pfi" data-in="pf" data-f="i">${sizes(f1).map(([l, g], i) => `<option value="${i}" ${i === +food1.i ? 'selected' : ''}>${esc(l)}${f1.lib || / g$|gram|ounce/.test(l) ? '' : ` (${num(g)} g)`}</option>`).join('')}</select></div></div><div id="pfacts">${facts(worth(f1, food1.q, food1.i))}</div>${mealPick(e?.meal)}${noteBox(e?.note)}<button class="go" style="margin-top:14px" data-act="savefood">${e ? 'Save' : 'Add to ' + nice(foodDay).toLowerCase()}</button><button class="txt" data-act="stopedit">Cancel</button></div>`
+ : own || (e && !e.f) ? `<form data-form="food"><div><label for="fname">What did you have?</label><input id="fname" required maxlength="120" value="${esc(e?.name)}" autocomplete="off"></div><div><label for="famt">Portion (optional)</label><input id="famt" maxlength="80" value="${esc(e?.amt)}" placeholder="1 cup" autocomplete="off"></div><div>${mealPick(e?.meal)}</div><p class="soft small">Copy these from the label for the amount you ate. Leave blank anything you don’t know.</p>
  <div class="two">${NUT.map(([k, l, u]) => `<div><label for="f-${k}">${l}${u ? ` (${u})` : ''}</label><input id="f-${k}" type="number" min="0" max="20000" step="any" inputmode="decimal" value="${esc(e?.[k])}"></div>`).join('')}</div>${noteBox(e?.note)}<button class="go">${e ? 'Save' : 'Add'}</button><button type="button" class="txt" data-act="stopedit">Cancel</button></form>`
  : `<label for="fq2">Search foods</label><input id="fq2" type="search" data-in="fq" value="${esc(fq)}" placeholder="chicken breast, banana, oatmeal" autocomplete="off"><div id="fhits">${foodHits()}</div><button class="txt" style="margin-left:-8px" data-act="ownfood">Type it in from a label instead</button>
  ${recent.length ? `<p class="soft" style="margin-top:12px">Add again:</p><div class="chips">${recent.map(f => `<button data-act="again" data-v="${f.id}">${esc(f.name)}</button>`).join('')}</div>` : ''}`}
@@ -648,6 +651,7 @@ const meForm = () => { mf = mf || {...bodyInfo(), name:nameOf(who) === 'Me' ? ''
 const account = () => { const p = prof(), t = p.nut?.mode, td = p.tdays || [];
  return `<section class="hero"><h1>${esc(nameOf(who) === 'Me' ? 'Your account' : nameOf(who))}</h1><p>Your details and preferences, all in one place.</p></section><div class="pad">
  ${sec('a-me', 'About you', esc(meSum(bodyInfo())), meForm)}
+ ${GOOGLE.client ? sec('a-google', 'Google Sheets', gSum(), gBox) : ''}
  ${accountRow('mywhy', 'Pain and doctor’s advice', whySum(p))}
  ${accountRow('mygear', 'My equipment', esc(gearSum(p)))}
  ${accountRow('mygoals', 'Suggested food amounts', t === 'own' ? 'My own numbers' : t === 'me' ? 'Estimated for you' : 'Food label values')}
@@ -656,7 +660,7 @@ const account = () => { const p = prof(), t = p.nut?.mode, td = p.tdays || [];
  ${sec('a-units', 'Units and body diagram', `${kgs() ? 'Kilograms' : 'Pounds'}, ${p.body === 'w' ? 'female' : 'male'} figure`, () => `<div class="chips">${chip('accunit', 'lb', 'Pounds', !kgs())}${chip('accunit', 'kg', 'Kilograms', kgs())}</div><div class="chips">${chip('accbody', 'm', 'Male figure', p.body !== 'w')}${chip('accbody', 'w', 'Female figure', p.body === 'w')}</div>`)}
  ${sec('a-people', 'Who’s exercising', esc([nameOf(''), ...people().map(q => q.name)].join(', ')), () => `<p>Each person gets their own plan, food log and progress on this device.</p><div class="chips">${chip('person', '', nameOf(''), !who)}${people().map(q => chip('person', q.id, q.name, who === q.id)).join('')}</div>
  <form data-form="person"><label for="pname">Add a person</label><input id="pname" required maxlength="40" autocomplete="off" placeholder="Name"><button>Add</button></form>${who ? `<button class="txt" data-act="delperson">Remove ${esc(nameOf(who))} and all their data</button>` : ''}`)}
- ${sec('a-data', 'Backup', 'Save a copy, or bring one in', () => `<p>Your data is saved in this browser on this device only. Download a backup now and then, especially before changing phones or clearing your browser.</p><div class="row"><button data-act="download">Download backup</button><button data-act="copy">Copy backup</button></div><h3>Bring in a backup</h3><p class="soft">Adds to what’s here. Matching records are replaced by the backup’s copy.</p><label for="bfile">Choose a backup file</label><input type="file" id="bfile" accept=".json,application/json,text/plain"><label for="btext" style="margin-top:12px">Or paste a copied backup</label><textarea id="btext" spellcheck="false"></textarea><button class="go" style="margin-top:12px" data-act="restore">Restore</button><p id="bsay" role="status"></p>`)}
+ ${sec('a-data', 'Backup', 'Save a copy, or bring one in', () => `<p>${linked() ? 'Your data is in your Google Sheets, with a copy on this device.' : 'Your data is saved in this browser on this device only.'} Download a backup now and then, especially before changing phones or clearing your browser.</p><div class="row"><button data-act="download">Download backup</button><button data-act="copy">Copy backup</button></div><h3>Bring in a backup</h3><p class="soft">Adds to what’s here. Matching records are replaced by the backup’s copy.</p><label for="bfile">Choose a backup file</label><input type="file" id="bfile" accept=".json,application/json,text/plain"><label for="btext" style="margin-top:12px">Or paste a copied backup</label><textarea id="btext" spellcheck="false"></textarea><button class="go" style="margin-top:12px" data-act="restore">Restore</button><p id="bsay" role="status"></p>`)}
  ${sec('a-credits', 'Credits', 'Where the exercises and food data come from', () => `<p class="small">Animations, muscle data and most instructions: <a href="https://github.com/laurentwu/open-exercises-dataset" target="_blank" rel="noopener">Open Exercises Dataset</a> by Laurent Wu, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, resized and combined. Videos: <a href="https://github.com/namnq/workout-free-videos" target="_blank" rel="noopener">Workout Free Videos</a>, CC0. Food data: U.S. Department of Agriculture, <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">FoodData Central</a>, Standard Reference 28. Written guides: <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">Free Exercise DB</a>, public domain. Body diagram: <a href="https://github.com/HichamELBSI/react-native-body-highlighter" target="_blank" rel="noopener">react-native-body-highlighter</a>, copyright 2022 ELABBASSI Hicham, MIT License. Permission is granted free of charge to use, copy, modify and distribute it, provided this notice is included. It is provided “as is”, without warranty of any kind.</p><p class="small">KeeferForge’s own code and design © 2026, all rights reserved.</p>`)}</div>`; };
 const progress = () => { const w = all('w'), wk = monday(dayOf());
  const weeks = [...Array(8).keys()].map(i => { const s = shift(wk, (i - 7) * 7); return {s, n:w.filter(x => x.day >= s && x.day < shift(s, 7)).length}; }); // sessions in each of 8 weeks
@@ -673,7 +677,7 @@ const progress = () => { const w = all('w'), wk = monday(dayOf());
 let shown = '';
 const render = () => {
   if (!ready) return;
-  if (!prof() && !draft) draft = {...blank, areas:[], eq:[], skip:[], flags:[], openS:['why','goal','lvl','gear','safe']};       // first visit: start setup
+  if (!prof() && !draft) draft = {...blank, areas:[], eq:[], skip:[], flags:[], openS:['a-google','why','goal','lvl','gear','safe'], fresh:1};       // first visit: start setup
   const key = draft ? 'setup' + who + (draft.view || '') : tab + (open || '') + foodDay + (edit || '') + (food1?.id || '') + own + !!nd + (nd?.mode || '') + (cw ? 'cw' : '') + pick + who, same = key === shown, typed = {}, focus = document.activeElement?.id;
   if (same) document.querySelectorAll('#view input[id],#view textarea[id],#view select[id]').forEach(i => { typed[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
   $('#view').innerHTML = draft ? setup() : {Today:today, Plan:plan, Moves:moves, Food:food, Progress:progress, Account:account}[tab]();
@@ -681,7 +685,7 @@ const render = () => {
   else scrollTo(0, 0);
   shown = key;
   $('#tabs').parentElement.style.display = draft && !prof() ? 'none' : '';  // hide tabs until there is a plan
-  $('#bar').hidden = !prof(); $('#mename').textContent = nameOf(who) === 'Me' ? 'Account' : nameOf(who); $('#me').toggleAttribute('aria-current', tab === 'Account');
+  badge(); $('#bar').hidden = !prof(); $('#mename').textContent = nameOf(who) === 'Me' ? 'Account' : nameOf(who); $('#me').toggleAttribute('aria-current', tab === 'Account');
   $('#tabs').innerHTML = TABS.map(t => `<button data-act="tab" data-v="${t}" ${!draft && t === tab ? 'aria-current="page"' : ''}>${t}</button>`).join('');
 };
 
@@ -769,7 +773,7 @@ const ACT = {
     draft.unit = v; shown = ''; keepY(); return false; },
   benchkind: v => { gearSet('bench', 'kind', v); }, model: v => { gearSet('tonal', 'model', v); }, only: v => setProf({only:v}), body: v => { draft.body = v; },
   area: v => { draft.areas = flip(draft.areas, v); }, focus: v => { draft.focus = v; draft.chose = 1; }, mins: v => { draft.mins = +v; }, days: v => { draft.days = +v; }, lvl: v => { draft.lvl = +v; }, eq: v => { draft.eq = flip(draft.eq, v); const k = 'g-' + v; draft.openS = (draft.openS || []).filter(x => x !== k); if (draft.eq.includes(v)) draft.openS.push(k); }, unhide: v => { draft.skip = flip(draft.skip, v); },
-  saveplan: () => { if (draft.flags.length) return; const {flags, chose, prev, view, openS, ...p} = draft; save(mine('profile'), p); draft = null; if (!view || view === 'plan') tab = 'Today'; },
+  saveplan: () => { if (draft.flags.length) return; const {flags, chose, prev, view, openS, fresh, ...p} = draft; save(mine('profile'), p); draft = null; if (!view || view === 'plan') tab = 'Today'; },
   mygear: () => { ACT.adjust(); draft.view = 'gear'; draft.openS = []; }, mywhy: () => { ACT.adjust(); draft.view = 'why'; draft.openS = ['why','safe']; },
   // Open or close setup sections
   sec: v => { if (draft) draft.openS = flip(draft.openS || [], v); else accOpen = flip(accOpen, v); keepY(); return false; }, secall: () => { const every = SECS.every(isOpen); draft.openS = every ? [] : [...new Set([...(draft.openS || []), ...SECS])]; keepY(); return false; },
@@ -784,6 +788,12 @@ const ACT = {
   // Save a food chosen from the list, keeping how it was measured so it can be edited
   savefood: () => { const f = foodBy(food1.id), q = +food1.q; if (!(q > 0)) return false; const [l] = sizes(f)[food1.i], old = edit && items[edit];
     save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:f.name, meal:$('#fmeal').value, note:$('#fnote').value.trim(), f:f.id, q, i:+food1.i, amt:/^(gram|ounce)$/.test(l) ? `${q} ${l}${q === 1 ? '' : 's'}` : q === 1 ? l : `${q} × ${l}`, ...worth(f, q, food1.i)}); food1 = null; edit = null; fq = ''; shown = ''; keepY(); return false; },
+  // Google Sheets
+  gsign: () => { signIn(() => linked() ? sync() : findSheets()); return false; }, gsync: () => { if (signedIn()) sync(); else signIn(sync); return false; }, gnow: () => { sync(); return false; },
+  gmake: (v, b) => { if (!signedIn()) { signIn(() => ACT.gmake(v)); return false; } if (b) b.disabled = true; makeSheet(v).then(() => { shown = shown || 'x'; keepY(); }); return false; }, gpick: v => { if (signedIn()) pickSheet(v); else signIn(() => pickSheet(v)); return false; },
+  gtrust: () => { g.trust = 1; delete g.lost; keepG(); if (signedIn()) sync(); else signIn(sync); return false; }, grefill: () => { delete g.lost; for (const k of ['food', 'work']) if (g[k]) g[k].first = true; keepG(); if (signedIn()) sync(); else signIn(sync); return false; },
+  gunlink: (v, b) => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again. The sheet itself stays in your Drive'; return false; } delete g[v]; for (const id in g.out) if (sheetOf(g.out[id]) === v) delete g.out[id]; if (v === 'food') { delete g.lib; delete g.goals; } keepG(); keepY(); return false; },
+  gout: () => { if (signedIn()) google.accounts.oauth2.revoke(token, () => {}); token = null; g = {out:{}}; keepG(); say('Disconnected. Your sheets are still in your Drive, and this device keeps its copy.'); keepY(); return false; },
   // Account screen
   aboutme: () => { nd = null; tab = 'Account'; accOpen = ['a-me']; }, mygoals: () => { tab = 'Food'; ACT.goals(); }, mesex: v => { mf.sex = v; },
   saveme: () => { const {name, ...me} = mf; mf = null; accOpen = accOpen.filter(k => k !== 'a-me'); if (who) { put(who, {...items[who], name:name?.trim() || items[who].name}); setProf({me}); } else setProf({me, name:name?.trim() || ''}); shown = ''; keepY(); return false; },
@@ -848,13 +858,213 @@ document.addEventListener('input', ev => { const i = ev.target, k = i.dataset.in
 document.addEventListener('submit', ev => { ev.preventDefault(); const val = id => $('#' + id).value.trim();
   if (ev.target.dataset.form === 'food') { if (!val('fname')) return; const old = edit && items[edit], v = Object.fromEntries(NUT.map(([n]) => [n, val('f-' + n) === '' ? '' : Math.max(0, +val('f-' + n))]));
     if (v.cal === '' && v.pro !== '' && v.carb !== '' && v.fat !== '') v.cal = Math.round(v.pro * 4 + v.carb * 4 + v.fat * 9);     // work out calories from the three macros
-    save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:val('fname'), meal:val('fmeal'), note:val('fnote'), ...v}); edit = null; own = false; }
+    save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:val('fname'), meal:val('fmeal'), amt:val('famt'), note:val('fnote'), ...v}); edit = null; own = false; }
   else if (ev.target.dataset.form === 'person') { if (!val('pname')) return; const id = newId('q'); put(id, {k:'q', name:val('pname'), at:Date.now()}); ACT.person(id); render(); return; }
   else { if (!val('aname')) return; save(newId('w'), {k:'w', at:Date.now(), day:dayOf(), name:val('aname'), mins:+val('amin'), tr:$('#atr').checked}); }
   shown = ''; const y = scrollY; render(); scrollTo(0, y); });                           // clear the form, stay in place
 
 /* =====================================================================
-   SECTION 9 - START UP
+   SECTION 9 - GOOGLE SHEETS
+   Each person's sheets are the main record and this device keeps a copy.
+     Food sheet:    "Daily Log" (one row per food) and "Food Library"
+     Workout sheet: "Workouts" (one row per session), "Sets" (one row per
+                    weighted set) and "App Data" (settings, as text)
+   Every row carries a KeeferForge ID, so a fix made here changes the same
+   row, and a fix made in the sheet shows up here at the next sync.
+   Permission is limited to files made by this app or picked by the person.
+   ===================================================================== */
+const GOOGLE = {client:'', key:''};                      // from Google Cloud; both are public by design
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const GKEY = 'keeferforge-google';
+// g.food and g.work = {id, name}; g.out = ids changed here but not yet in the sheet, with their kind;
+// g.lib = the person's own food library; g.at = time of the last good sync
+let g = {out:{}}, token = null, tokenEnd = 0, busy = false, again = 0, gsay = '', later = 0;
+try { g = {out:{}, ...JSON.parse(localStorage.getItem(GKEY))}; } catch {}
+const keepG = () => { try { localStorage.setItem(GKEY, JSON.stringify(g)); } catch {} };
+const linked = () => !!(g.food || g.work);
+const signedIn = () => token && Date.now() < tokenEnd;
+const sheetOf = k => k === 'f' ? 'food' : 'work';        // which sheet a kind of record lives in
+const waiting = () => Object.values(g.out).filter(k => g[sheetOf(k)]).length;
+
+// Called after every save. Only the first person on this device syncs.
+const changed = (id, val, old) => { const v = val || old; if (!v || v.who || v.k === 'q' || !g[sheetOf(v.k)]) return;
+  g.out[id] = v.k; keepG(); badge(); if (signedIn()) { clearTimeout(later); later = setTimeout(sync, 1200); } };
+
+/* ----- Signing in ----- */
+const script = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(Error('offline')); }; document.head.append(s); });
+const GSI = 'https://accounts.google.com/gsi/client';
+let client = null, onToken = null;
+// Load Google's sign-in code ahead of the tap, because phones only allow a pop-up right after a tap
+const readyGoogle = async () => { if (client || !GOOGLE.client) return; await script(GSI);
+  client = google.accounts.oauth2.initTokenClient({client_id:GOOGLE.client, scope:SCOPE,
+    callback:r => { if (!r.access_token || !google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) { say('Google didn’t give permission. Try again and tick the box for your Drive files.'); return; }
+      token = r.access_token; tokenEnd = Date.now() + (r.expires_in - 60) * 1000; const f = onToken; onToken = null; say(''); f?.(); },
+    error_callback:() => say('The Google window closed before you finished signing in.')}); };
+const signIn = then => { if (!client) { readyGoogle().catch(() => say('Couldn’t reach Google. Check your signal.')); return say('Getting Google ready. Tap again in a moment.'); }
+  onToken = then; client.requestAccessToken({prompt:''}); };
+const say = t => { gsay = t; const el = $('#gsay'); if (el) el.textContent = t; badge(); };
+
+/* ----- Talking to Google ----- */
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+const call = async (url, method = 'GET', body) => { if (!signedIn()) throw Error('signin');
+  const a = await fetch(url, {method, headers:{Authorization:'Bearer ' + token, ...(body && {'Content-Type':'application/json'})}, body:body && JSON.stringify(body)});
+  if (a.status === 401) { token = null; throw Error('signin'); }
+  if (a.status === 403 || a.status === 404) throw Error('noaccess'); if (!a.ok) throw Error('google ' + a.status);
+  return a.status === 204 ? null : a.json(); };
+const quoted = (tab, cells) => encodeURIComponent(`'${tab.replace(/'/g, "''")}'!${cells}`);
+const letter = n => { let s = ''; for (n++; n; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };   // 0 is A, 26 is AA
+// Text goes in with a leading apostrophe so Sheets never reads it as a formula or a date
+const lit = v => v === '' || v == null ? '' : "'" + v;
+// Dates come back as days since 30 Dec 1899, or as typed text
+const readDay = v => typeof v === 'number' ? new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5).toISOString().slice(0, 10) : /^\d{4}-\d\d-\d\d/.test(v) ? String(v).slice(0, 10) : '';
+const readNum = v => v === '' || v == null ? '' : typeof v === 'number' ? Math.round(v * 100) / 100 : (m => m ? +m[0] : '')(String(v).replace(/,/g, '').match(/-?\d+(\.\d+)?/));
+
+/* ----- The three synced tables -----
+   cols: [field, heading, how to recognise it in an existing sheet, type]
+   Types: d = date, t = text, n = number. "id" is always last. */
+const ID = ['id', 'KeeferForge ID', /keeferforge id/i, 't'];
+const TABLES = {
+ food:{tab:'Daily Log', kinds:['f'], cols:[['day','Date',/^date/i,'d'],['meal','Meal Category',/^meal(?!.*note)/i,'t'],['name','Food Item',/^food/i,'t'],['amt','Portion / Serving',/portion|serving/i,'t'],['cal','Calories (kcal)',/^calorie/i,'n'],['pro','Protein (g)',/^protein/i,'n'],['fat','Fat (g)',/^fat/i,'n'],['carb','Carbs (g)',/^carb/i,'n'],['note','Meal Notes',/note/i,'t'],['fib','Fiber (g)',/^fib/i,'n'],['sat','Saturated Fat (g)',/^sat/i,'n'],['na','Sodium (mg)',/^sodium/i,'n'],ID],
+   ok:r => r.day && r.name,
+   // Keep the "how it was measured" details only while the row still matches them
+   make:(r, old) => { const same = old && old.amt === r.amt && +old.cal === +r.cal && old.f; return {k:'f', ...r, meal:r.meal || 'Snack', ...(same ? {f:old.f, q:old.q, i:old.i} : {})}; }},
+ work:{tab:'Workouts', kinds:['w'], cols:[['day','Date',/^date/i,'d'],['name','Workout',/^workout/i,'t'],['mins','Minutes',/^minute/i,'n'],['before','Pain Before (0-10)',/before/i,'n'],['after','Pain After (0-10)',/after/i,'n'],['tr','Training Day',/^training/i,'t'],['list','Exercises',/^exercises/i,'t'],['note','Notes',/note/i,'t'],['more','App Details',/^app details/i,'t'],ID],
+   ok:r => r.day && r.name,
+   row:v => ({...v, tr:v.tr || v.moves?.length ? 'Yes' : 'No', list:[...new Set(v.moves || [])].map(m => X[m]?.name || m).join(', '), more:JSON.stringify({moves:v.moves, plan:v.plan, unit:v.unit})}),
+   make:r => { let m = {}; try { m = JSON.parse(r.more || '{}'); } catch {} return {k:'w', at:r.at, day:r.day, name:r.name, mins:r.mins, note:r.note, tr:/^y/i.test(r.tr), ...(m.moves ? {moves:m.moves, plan:!!m.plan, unit:m.unit} : {}), ...(r.after === '' ? {} : {before:r.before || 0, after:r.after})}; }},
+ data:{tab:'App Data', kinds:['p','h','c','t'], cols:[['kind','Type (please don’t edit this tab)',/^type/i,'t'],['json','Data',/^data/i,'t'],ID], ok:r => r.json && r.id,
+   row:v => ({kind:{p:'Profile', h:'Water', c:'Saved workout', t:'Training or rest day'}[v.k], json:JSON.stringify(v)}), make:r => { try { return JSON.parse(r.json); } catch { return null; } }}};
+const SETS = ['Date','Workout','Exercise','Set','Weight','Unit','Reps','Exercise ID','Workout ID'];
+const LIB = ['Food Item','Brand / Source','Serving Size','Calories (kcal)','Protein (g)','Fat (g)','Carbs (g)','Notes'];
+
+// Read one tab as rows of plain values
+const readTab = async (sid, tab) => (await call(`${SHEETS}/${sid}/values/${quoted(tab, 'A1:Z')}?valueRenderOption=UNFORMATTED_VALUE`)).values || [];
+const write = (sid, data) => data.length ? call(`${SHEETS}/${sid}/values:batchUpdate`, 'POST', {valueInputOption:'USER_ENTERED', data}) : null;
+// Add rows below everything already in the tab, growing the sheet if it's full
+const addRows = async (sid, tab, info, after, rows) => { if (!rows.length) return;
+  const short = after + rows.length - info.rows; if (short > 0) { await call(`${SHEETS}/${sid}:batchUpdate`, 'POST', {requests:[{appendDimension:{sheetId:info.id, dimension:'ROWS', length:short + 100}}]}); info.rows += short + 100; }
+  await write(sid, [{range:`'${tab}'!A${after + 1}`, values:rows}]); };
+// Delete rows (numbered from 0), last first so the others don't shift
+const dropRows = (sid, info, at) => at.length ? call(`${SHEETS}/${sid}:batchUpdate`, 'POST', {requests:[...at].sort((a, b) => b - a).map(i => ({deleteDimension:{range:{sheetId:info.id, dimension:'ROWS', startIndex:i, endIndex:i + 1}}}))}) : null;
+
+// Find the heading row and which column holds what; add any columns that are missing
+const layout = async (sid, t, rows, info) => { const need = t.cols.filter(c => !['fib','sat','na','id'].includes(c[0])).slice(0, 3);
+  const head = rows.findIndex((r, i) => i < 30 && need.every(c => r.some(x => c[2].test(String(x).trim())))); if (head < 0) throw Error('headings:' + t.tab);
+  const at = {}; for (const c of t.cols) { const i = rows[head].findIndex((x, n) => c[2].test(String(x).trim()) && !Object.values(at).includes(n)); if (i >= 0) at[c[0]] = i; }
+  let next = Math.max(rows[head].length, ...rows.slice(head + 1).map(r => r.length)); const miss = t.cols.filter(c => !(c[0] in at));
+  if (next + miss.length > info.cols) { const length = next + miss.length - info.cols; await call(`${SHEETS}/${sid}:batchUpdate`, 'POST', {requests:[{appendDimension:{sheetId:info.id, dimension:'COLUMNS', length}}]}); info.cols += length; }
+  await write(sid, miss.map(c => { at[c[0]] = next++; return {range:`'${t.tab}'!${letter(at[c[0]])}${head + 1}`, values:[[c[1]]]}; }));
+  return {head, at}; };
+
+/* Sync one table, sheet first:
+   1. read the rows, giving an ID to any typed straight into the sheet
+   2. send this device's waiting changes
+   3. replace this device's copy with what the sheet says */
+const syncTable = async (sid, t, info, first) => { const rows = await readTab(sid, t.tab), {head, at} = await layout(sid, t, rows, info), got = {}, place = {}, fresh = [];
+  for (let i = head + 1; i < rows.length; i++) { const cell = k => rows[i][at[k]] ?? '', r = Object.fromEntries(t.cols.map(([k, , , type]) => [k, type === 'd' ? readDay(cell(k)) : type === 'n' ? readNum(cell(k)) : String(cell(k)).trim()]));
+    if (!t.ok(r)) continue; let {id, ...v} = r;
+    if (!/^[\w-]{1,90}$/.test(id) || place[id] != null) { id = newId(t.kinds[0]) + i; fresh.push({range:`'${t.tab}'!${letter(at.id)}${i + 1}`, values:[[lit(id)]]}); }   // typed in the sheet, or a copied row
+    place[id] = i; const old = items[id]; v.at = old?.at || (v.day ? toDate(v.day).getTime() + 4e7 + i * 1000 : Date.now()); const x = t.make(v, old); if (x) got[id] = x; }
+  await write(sid, fresh);
+  const local = Object.entries(items).filter(([, v]) => t.kinds.includes(v.k) && !v.who);
+  // First time together: anything only on this device gets added, and the sheet wins where both have it
+  if (first) for (const [id, v] of local) if (place[id] == null) g.out[id] = v.k; else delete g.out[id];
+  // Safety stop: a sheet that lost most of its rows is more likely an accident than a wish
+  const known = local.filter(([id]) => !g.out[id]).length, lost = local.filter(([id]) => !g.out[id] && place[id] == null).length;
+  if (!first && !g.trust && known > 10 && lost > known / 2) throw Error('lost:' + lost);
+  const out = Object.entries(g.out).filter(([, k]) => t.kinds.includes(k)).map(([id]) => [id, items[id]]), edit = [], add = [], drop = [];
+  for (const [id, v] of out) { if (!v) { if (place[id] != null) drop.push(place[id]); continue; }
+    const r = {...(t.row ? t.row(v) : v), id}, cells = t.cols.map(([k, , , type]) => [at[k], type === 't' ? lit(r[k]) : r[k] ?? '']);
+    if (place[id] != null) edit.push(...cells.map(([c, x]) => ({range:`'${t.tab}'!${letter(c)}${place[id] + 1}`, values:[[x]]})));   // cell by cell, so other columns aren't touched
+    else { const line = Array(Math.max(...Object.values(at)) + 1).fill(''); for (const [c, x] of cells) line[c] = x; add.push(line); } }
+  let last = head; rows.forEach((r, i) => { if (i > head && r.some(x => x !== '')) last = i; });
+  await write(sid, edit); await addRows(sid, t.tab, info, last + 1, add); await dropRows(sid, info, drop);
+  // Only now is it safe to forget those changes, unless one changed again meanwhile
+  const safe = clean(got); for (const [id, v] of out) { if (items[id] === v) delete g.out[id]; if (items[id]) safe[id] = items[id]; else delete safe[id]; }
+  for (const [id, v] of Object.entries(items)) if (t.kinds.includes(v.k) && !v.who && !safe[id] && !g.out[id]) delete items[id];
+  for (const id in safe) if (t.kinds.includes(safe[id].k)) items[id] = safe[id];
+  return out; };
+
+// The Sets tab: write sets for new workouts, clear those of deleted ones, then read weights back
+const syncSets = async (sid, info, sent) => { let rows = await readTab(sid, 'Sets'); const have = new Set(rows.slice(1).map(r => r[8])), gone = sent.filter(([, v]) => !v).map(([id]) => id);
+  const add = sent.filter(([id, v]) => v?.sets?.length && !have.has(id)).flatMap(([id, v]) => { const n = {}; return v.sets.map(s => [v.day, lit(v.name), lit(X[s.id]?.name || s.id), n[s.id] = (n[s.id] || 0) + 1, s.w ?? '', v.unit || 'lb', s.r ?? '', lit(s.id), lit(id)]); });
+  await addRows(sid, 'Sets', info, Math.max(1, rows.length), add); await dropRows(sid, info, rows.flatMap((r, i) => i && gone.includes(r[8]) ? [i] : []));
+  if (add.length || gone.length) rows = await readTab(sid, 'Sets');
+  const by = {}; for (const r of rows.slice(1)) if (r[8] && r[7]) (by[r[8]] = by[r[8]] || []).push({id:String(r[7]), w:readNum(r[4]), r:readNum(r[6])});
+  for (const [id, v] of Object.entries(items)) if (v.k === 'w' && !v.who && v.moves) items[id] = {...v, sets:(by[id] || []).filter(s => /^[\w-]+$/.test(s.id))}; };
+
+// The person's own food library, shown first in food search
+const readLib = async sid => { const rows = await readTab(sid, 'Food Library'), h = rows.findIndex((r, i) => i < 30 && r.some(x => /^food item/i.test(x)) && r.some(x => /^calorie/i.test(x))); if (h < 0) return;
+  const c = re => rows[h].findIndex(x => re.test(String(x).trim())), at = [/^food item/i, /serving/i, /^calorie/i, /^protein/i, /^carb/i, /^fat/i, /^fib/i, /^sat/i, /^sodium/i, /brand/i].map(c), seen = new Set();
+  g.lib = rows.slice(h + 1).flatMap(r => { const v = i => i < 0 ? '' : r[i] ?? '', name = String(v(at[0])).trim(), id = 'lib-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 70); if (!name || !v(at[1]) || seen.has(id)) return [];   // skips averages and unnamed rows
+    seen.add(id); return [{id, name, size:String(v(at[1])), brand:String(v(at[9])), per:at.slice(2, 9).map(i => { const n = readNum(v(i)); return n === '' ? null : n; })}]; }).slice(0, 1000); };
+
+// A small tab of each day's targets, so a dashboard in the sheet can follow training days too.
+// Covers the last 30 days and the next 14; rewritten only when something in it changes.
+const putTargets = async (sid, tabs) => { const p = items.profile; if (!p?.nut?.mode || who) return;
+  const rows = [...Array(45).keys()].map(i => { const day = shift(dayOf(), i - 30), kind = dayKind(day).v, t = targets(p.nut, kind === 'rest'); return [day, kind === 'rest' ? 'Rest' : 'Training', t.cal, t.pro, t.fat, t.carb]; }), key = JSON.stringify(rows);
+  if (g.goals === key && tabs['Daily Targets']) return; await wantTab(sid, tabs, 'Daily Targets', ['Date','Day Type','Calories (kcal)','Protein (g)','Fat (g)','Carbs (g)']);
+  await write(sid, [{range:"'Daily Targets'!A2:F46", values:rows}]); g.goals = key; };
+
+// Which tabs a sheet has, with their size
+const tabsOf = async sid => Object.fromEntries((await call(`${SHEETS}/${sid}?fields=properties.title,sheets.properties`)).sheets.map(s => [s.properties.title, {id:s.properties.sheetId, rows:s.properties.gridProperties?.rowCount || 1000, cols:s.properties.gridProperties?.columnCount || 26}]));
+// Make sure a tab exists, with bold headings that stay in view
+const wantTab = async (sid, tabs, name, heads) => { if (tabs[name]) return;
+  const a = await call(`${SHEETS}/${sid}:batchUpdate`, 'POST', {requests:[{addSheet:{properties:{title:name, gridProperties:{rowCount:1000, columnCount:26, frozenRowCount:1}}}}]}), p = a.replies[0].addSheet.properties; tabs[name] = {id:p.sheetId, rows:1000, cols:26};
+  await write(sid, [{range:`'${name}'!A1`, values:[heads.map(lit)]}]);
+  await call(`${SHEETS}/${sid}:batchUpdate`, 'POST', {requests:[{repeatCell:{range:{sheetId:p.sheetId, startRowIndex:0, endRowIndex:1}, cell:{userEnteredFormat:{textFormat:{bold:true}}}, fields:'userEnteredFormat.textFormat.bold'}}]}); };
+
+// One full sync. A second request while busy runs once more afterwards.
+const sync = async () => { if (!linked()) return; if (!signedIn()) return badge(); if (busy) { again = 1; return; }
+  busy = true; say('Syncing…');
+  try {
+    if (g.food) { const sid = g.food.id, tabs = await tabsOf(sid), t = TABLES.food; await wantTab(sid, tabs, t.tab, t.cols.map(c => c[1])); await syncTable(sid, t, tabs[t.tab], g.food.first); if (tabs['Food Library']) await readLib(sid); delete g.food.first; }
+    if (g.work) { const sid = g.work.id, tabs = await tabsOf(sid), w = TABLES.work, d = TABLES.data; await wantTab(sid, tabs, w.tab, w.cols.map(c => c[1])); await wantTab(sid, tabs, 'Sets', SETS); await wantTab(sid, tabs, d.tab, d.cols.map(c => c[1]));
+      const before = Object.fromEntries(Object.entries(items).filter(([, v]) => v.k === 'w').map(([id, v]) => [id, v])), sent = await syncTable(sid, w, tabs[w.tab], g.work.first);
+      for (const id in items) if (items[id].k === 'w' && !items[id].sets && before[id]?.sets) items[id].sets = before[id].sets;
+      await syncSets(sid, tabs.Sets, sent); await syncTable(sid, d, tabs[d.tab], g.work.first); delete g.work.first; }
+    if (g.food) await putTargets(g.food.id, await tabsOf(g.food.id));   // last, so it knows about workouts from other devices
+    delete g.trust; delete g.lost; g.at = Date.now(); keep(); keepG(); busy = false; say('');
+  } catch (e) { busy = false; keep(); keepG(); const m = e.message;
+    if (m.startsWith('lost:')) { g.lost = +m.slice(5); keepG(); }
+    say(m === 'signin' ? 'Tap Sync to sign in again.' : m === 'noaccess' ? 'Google wouldn’t open that sheet. It may have been deleted, or it belongs to another Google account.' : m.startsWith('headings:') ? `Couldn’t find the headings on the ${m.slice(9)} tab. It needs a row with Date and the other column names.` : m.startsWith('lost:') ? '' : 'Couldn’t sync just now. Your changes are safe on this device and will be sent later.'); }
+  if (again) { again = 0; return sync(); }
+  if (prof() && draft && !draft.view && draft.fresh) draft = null;                 // a returning person's plan arrived during setup
+  if (!W && !typing()) { const y = scrollY; shown = shown || 'x'; render(); scrollTo(0, y); } };
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && $('#view').contains(document.activeElement);
+
+/* ----- Choosing, making and finding sheets ----- */
+const mark = (id, kind) => call(`https://www.googleapis.com/drive/v3/files/${id}?fields=id`, 'PATCH', {appProperties:{keeferforge:kind}}).catch(() => {});   // lets another phone find it
+const attach = async (kind, id, name) => { g[kind] = {id, name, first:true}; keepG(); await mark(id, kind); await sync(); };
+const makeSheet = async kind => { say('Making your sheet…'); const name = kind === 'food' ? 'KeeferForge Food Log' : 'KeeferForge Workouts';
+  try { const a = await call(SHEETS + '?fields=spreadsheetId', 'POST', {properties:{title:name}, sheets:[{properties:{title:kind === 'food' ? 'Notes' : 'About'}}]}), id = a.spreadsheetId, tabs = await tabsOf(id), old = Object.values(tabs)[0].id;
+    if (kind === 'food') { await wantTab(id, tabs, 'Daily Log', TABLES.food.cols.map(c => c[1])); await wantTab(id, tabs, 'Food Library', LIB); } else for (const [t, h] of [['Workouts', TABLES.work.cols.map(c => c[1])], ['Sets', SETS], ['App Data', TABLES.data.cols.map(c => c[1])]]) await wantTab(id, tabs, t, h);
+    await call(`${SHEETS}/${id}:batchUpdate`, 'POST', {requests:[{deleteSheet:{sheetId:old}}]}); await attach(kind, id, name); return true;
+  } catch (e) { say(e.message === 'signin' ? 'Please sign in again.' : 'Couldn’t make the sheet. Try again in a moment.'); return false; } };
+const pickSheet = async kind => { try { await script('https://apis.google.com/js/api.js'); await new Promise((ok, no) => gapi.load('picker', {callback:ok, onerror:no})); } catch { return say('Couldn’t open Google Drive. Check your signal.'); }
+  const P = google.picker, view = new P.DocsView(P.ViewId.SPREADSHEETS).setMode(P.DocsViewMode.LIST);
+  new P.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(GOOGLE.key).setAppId(GOOGLE.client.split('-')[0]).setTitle(kind === 'food' ? 'Choose your food sheet' : 'Choose your workout sheet')
+    .setCallback(d => { if (d.action !== P.Action.PICKED) return; const f = d.docs[0], other = kind === 'food' ? 'work' : 'food'; if (g[other]?.id === f.id) return say('That sheet is already used for the other tracker. Pick a different one.'); attach(kind, f.id, f.name); }).build().setVisible(true); };
+// After signing in on a new phone, look for sheets this app already uses
+const findSheets = async () => { say('Looking for your sheets…');
+  try { const q = encodeURIComponent("trashed=false and mimeType='application/vnd.google-apps.spreadsheet'"), a = await call(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,appProperties)&orderBy=modifiedTime desc&pageSize=100`);
+    for (const kind of ['food', 'work']) { const f = !g[kind] && a.files.find(f => f.appProperties?.keeferforge === kind); if (f) g[kind] = {id:f.id, name:f.name, first:true}; } keepG(); } catch {}
+  say(linked() ? '' : 'Signed in. Now make your sheets, or choose ones you already have.'); if (linked()) await sync(); else { shown = shown || 'x'; keepY(); } };
+
+/* ----- What the person sees ----- */
+// The Sync button in the top bar shows only when a tap is needed
+const badge = () => { const b = $('#gsync'); if (!b) return; const n = waiting(); b.hidden = !linked() || busy || (signedIn() && !n); b.textContent = n ? `Sync ${n}` : 'Sync'; };
+const gSum = () => !linked() ? 'Not connected' : waiting() ? `${waiting()} ${waiting() === 1 ? 'change' : 'changes'} waiting to sync` : g.at ? 'Synced ' + new Date(g.at).toLocaleString(undefined, {weekday:'short', hour:'numeric', minute:'2-digit'}) : 'Connected';
+const gBox = () => { const one = (kind, title, what) => `<div class="gear" style="padding:14px"><h3>${title}</h3>${g[kind] ? `<p style="margin-bottom:4px"><a href="https://docs.google.com/spreadsheets/d/${esc(g[kind].id)}/edit" target="_blank" rel="noopener">${esc(g[kind].name)}</a></p><button class="txt" style="margin-left:-8px" data-act="gunlink" data-v="${kind}">Stop using this sheet</button>`
+    : `<p class="soft">${what}</p><div class="row"><button style="background:#fff" data-act="gmake" data-v="${kind}">Make one for me</button><button style="background:#fff" data-act="gpick" data-v="${kind}">Choose one I have</button></div>`}</div>`;
+  return `<p>Keep your food and workouts in your own Google Drive, so they’re safe if you lose this phone and show up on your other devices. KeeferForge can only open sheets it made or that you pick.</p>
+  ${g.lost ? `<div class="warn"><h3>Sync paused</h3><p>Your sheet is missing ${g.lost} entries that are on this phone. Were they deleted on purpose?</p><div class="row"><button data-act="gtrust">Yes, remove them here</button><button data-act="grefill">No, put them back</button></div></div>` : ''}
+  ${linked() || signedIn() ? one('food', 'Food', 'A food log, with room for your own food library.') + one('work', 'Workouts', 'Workouts, every weighted set, and your plan settings.') : ''}
+  <div class="row">${signedIn() ? (linked() ? '<button data-act="gnow">Sync now</button>' : '') : `<button class="go" data-act="gsign">${linked() ? 'Sign in and sync' : 'Sign in with Google'}</button>`}${linked() || signedIn() ? '<button class="txt" data-act="gout">Disconnect Google</button>' : ''}</div>
+  <p id="gsay" role="status">${esc(gsay)}</p>${who ? `<p class="soft small">Only ${esc(nameOf(''))}’s records sync. Others can use their own phone and Google account.</p>` : ''}`; };
+
+/* =====================================================================
+   SECTION 10 - START UP
    Restores an unfinished workout or setup if the page updates mid-use.
    ===================================================================== */
 // Phones often close a page that's in the background. Keep the unfinished
@@ -875,6 +1085,8 @@ const boot = async d => { if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw
   render(); paint(); for (const id in d?.form || {}) { const i = document.getElementById(id); if (i) i.value = d.form[id]; }
   if (!still) requestAnimationFrame(tick); else document.querySelectorAll('svg[data-live]').forEach(s => { s.lastElementChild.innerHTML = body(X[s.dataset.live], 1); });
   if (still) new MutationObserver(() => document.querySelectorAll('svg[data-live]:not([data-set])').forEach(s => { s.dataset.set = 1; s.lastElementChild.innerHTML = body(X[s.dataset.live], 1); })).observe(document.body, {childList:true, subtree:true});
-  connect(); };
+  connect(); if (GOOGLE.client) readyGoogle().catch(() => {}); };
+addEventListener('online', () => { if (signedIn()) sync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && signedIn() && linked() && Date.now() - (g.at || 0) > 6e4) sync(); });   // pick up sheet edits on return
 hot?.ready ? hot.ready(boot) : boot(hot?.data);
 }
