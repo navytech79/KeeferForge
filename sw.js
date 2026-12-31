@@ -16,5 +16,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('.mp4')) return;   // leave these to the browser
   const save = res => { if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copy))); } return res; };
   if (url.pathname.endsWith('.jpg')) e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(save)));
-  else e.respondWith(fetch(e.request).then(save).catch(() => caches.match(e.request, {ignoreSearch: true}).then(hit => hit || Response.error())));
+  // "no-cache" asks the site whether each file has changed, instead of trusting the browser's own copy for 10 minutes.
+  // Page loads must be requested by address, because browsers don't allow changing the settings on those
+  else e.respondWith(fetch(e.request.mode === 'navigate' ? url.href : e.request, {cache:'no-cache'}).then(save).catch(() => caches.match(e.request, {ignoreSearch: true}).then(hit => hit || Response.error())));
 });

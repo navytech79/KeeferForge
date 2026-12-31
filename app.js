@@ -1225,6 +1225,14 @@ const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edi
   if (!still) requestAnimationFrame(tick); else document.querySelectorAll('svg[data-live]').forEach(s => { s.lastElementChild.innerHTML = body(X[s.dataset.live], 1); });
   if (still) new MutationObserver(() => document.querySelectorAll('svg[data-live]:not([data-set])').forEach(s => { s.dataset.set = 1; s.lastElementChild.innerHTML = body(X[s.dataset.live], 1); })).observe(document.body, {childList:true, subtree:true});
   connect(); if (GOOGLE.client) readyGoogle().catch(() => {}); };
+/* Updates: remember which version of this file is running. On coming back to the app,
+   ask the site if there's a newer one and reload, unless something is unfinished. */
+let running = '', lastLook = Date.now();
+const version = async () => { try { const a = await fetch('app.js', {method:'HEAD', cache:'no-cache'}); return a.ok ? a.headers.get('etag') || a.headers.get('last-modified') || '' : ''; } catch { return ''; } };
+version().then(v => { running = v; });
+const freshen = async () => { if (document.hidden || Date.now() - lastLook < 6e4) return; lastLook = Date.now(); const v = await version(); if (!running) running = v;       // at most once a minute
+  if (v && v !== running && !W && !cam && !busy && !typing() && !$('#view form[data-form=food],#view form[data-form=prod],.pickfood') && (!draft || draft.view)) location.reload(); };
+document.addEventListener('visibilitychange', freshen);
 addEventListener('online', () => { if (signedIn()) sync(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && cam) closeScan(); });     // never leave the camera on in the background
 $('#scan').addEventListener('close', () => { if (cam) closeScan(); });                                  // closed with the back or Escape key
