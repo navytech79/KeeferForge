@@ -223,13 +223,17 @@ addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return; try
 /* ----- Backup files -----
    Checks every record before accepting it: known kinds, safe ids, a real
    date, and numbers where numbers belong. Anything else is left out. */
-const KIND = ['p','w','f','h','c','t','q','b'];
+const KIND = ['p','w','f','h','c','t','q','b','m'];
 const clean = data => { const out = {}, n = v => v === '' || v == null ? v : Number.isFinite(+v) ? +v : '';
   for (const [id, v] of Object.entries(data && typeof data === 'object' ? data : {})) {
     if (!/^[\w-]{1,90}$/.test(id) || !v || typeof v !== 'object' || !KIND.includes(v.k) || (v.day && !/^\d{4}-\d\d-\d\d$/.test(v.day)) || (v.who && !/^[\w-]{1,60}$/.test(v.who))) continue;
     const x = {...v};
     for (const k of ['at','mins','before','after','cal','pro','carb','fat','fib','sat','na','q','i','n','days','lvl']) if (k in x) x[k] = n(x[k]);
     if (x.k === 'b' && !/^\d{8,14}$/.test(x.code)) continue;                       // a saved product needs its barcode
+    // Saved meals and recipes: a name, at least one food, and sensible numbers
+    if (x.k === 'm') { const pos = v => +v > 0 && Number.isFinite(+v) ? +v : 1, str = (v, l) => String(v ?? '').slice(0, l);
+      x.items = (Array.isArray(x.items) ? x.items : []).filter(t => t && typeof t === 'object' && t.name).slice(0, 80).map(t => ({name:str(t.name, 120), q:pos(t.q), u:str(t.u, 80), ...(t.f && /^[\w.-]{1,100}$/.test(t.f) ? {f:String(t.f), i:+t.i || 0} : {}), ...Object.fromEntries(NUT.map(([k]) => [k, n(t[k]) ?? '']))}));
+      if (!x.name || !x.items.length) continue; Object.assign(x, {name:str(x.name, 80), meal:str(x.meal, 40), type:x.type === 'recipe' ? 'recipe' : 'meal', servings:pos(x.servings), grams:+x.grams > 0 ? +x.grams : ''}); }
     if (x.k === 'w') { x.moves = (x.moves || []).filter(m => /^[\w-]+$/.test(m)); x.sets = (x.sets || []).map(t => ({id:String(t.id), w:n(t.w), r:n(t.r)})); x.unit = x.unit === 'kg' ? 'kg' : 'lb'; }
     if (x.k === 'c') x.moves = (x.moves || []).filter(m => /^[\w-]+$/.test(m.id)).map(m => ({...m, sets:n(m.sets) || 1, side:n(m.side), ...(m.s ? {s:n(m.s)} : {r:n(m.r) || 10})}));
     if (x.k === 'p') Object.assign(x, {areas:(x.areas || []).filter(a => AREAS[a]), eq:(x.eq || []).filter(q => EQUIP[q]), skip:(x.skip || []).filter(m => /^[\w-]+$/.test(m)), focus:FOCUS[x.focus] ? x.focus : 'strength', lvl:[1, 2, 3].includes(x.lvl) ? x.lvl : 1, text:String(x.text || '')});
@@ -585,8 +589,8 @@ const getFoods = async () => { if (asked) return; asked = true; const l = await 
 // Foods from the person's own library. Amounts are per serving, so one serving is stored as "100 g"
 // Scanned products are kept per serving too, and can also be logged by weight if the label gives one
 const products = () => all('b').map(v => { const w = weight(v.size); return {id:'b-' + v.code, name:v.name, brand:v.brand || '', lib:true, rank:3, per:NUT.map(([k]) => v[k] === '' || v[k] == null ? null : +v[k]), size:[[v.size, 100], ...(w ? [[w[1], 100 / w[0]]] : [])], text:(v.name + ' ' + (v.brand || '')).toLowerCase()}; });
-const libFoods = () => [...products(), ...(who ? [] : g.lib || []).map(f => ({...f, lib:true, rank:3, size:[[f.size, 100]], text:(f.name + ' ' + f.brand).toLowerCase()}))];
-const foodBy = id => /^(lib|b)-/.test(id) ? libFoods().find(f => f.id === id) : FOODS?.find(f => f.id === id);
+const libFoods = () => [...recipeFoods(), ...products(), ...(who ? [] : g.lib || []).map(f => ({...f, lib:true, rank:3, size:[[f.size, 100]], text:(f.name + ' ' + f.brand).toLowerCase()}))];
+const foodBy = id => /^(lib|b|r)-/.test(id) ? libFoods().find(f => f.id === id) : FOODS?.find(f => f.id === id);
 // Best matches first: common foods, then names that start with the word, then shorter names
 const seek = q => { const words = q.toLowerCase().split(/[\s,]+/).filter(Boolean).map(w => w.length > 3 ? w.replace(/(?<!s)s$/, '') : w); if (!words.length || !FOODS) return [];
   return [...libFoods(), ...FOODS].flatMap(f => { let pts = (2 - f.rank) * 5 + f.name.length / 20;
@@ -600,15 +604,23 @@ const facts = v => `<div class="facts">${NUT.slice(0, 4).map(([k, l, u]) => `<di
 const mealPick = m => `<label for="fmeal">Meal</label><select id="fmeal">${[...new Set([...meals(), ...(m ? [m] : [])])].map(x => `<option ${(m || guess()) === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
 const noteBox = n => `<label for="fnote" style="margin-top:12px">Note (optional)</label><input id="fnote" maxlength="300" value="${esc(n)}" autocomplete="off">`;
 const foodHits = () => { if (!fq.trim()) return ''; if (!FOODS) return `<p class="soft">${asked ? 'Loading foods…' : 'The food list couldn’t load. You can still type a food in yourself.'}</p>`;
-  const l = seek(fq); return l.length ? `<ul class="list">${l.map(f => `<li><div class="grow"><h3>${esc(f.name)}</h3><span class="soft small">${f.lib ? 'My library. ' : ''}${esc(sizes(f)[0][0])}: ${num(worth(f, 1, 0).cal)} cal, ${num(worth(f, 1, 0).pro)} g protein</span></div><button data-act="pickfood" data-v="${f.id}">Choose</button></li>`).join('')}</ul>` : '<p>No match. Try a simpler word, or type it in yourself.</p>'; };
+  const l = seek(fq); return l.length ? `<ul class="list">${l.map(f => `<li><div class="grow"><h3>${esc(f.name)}</h3><span class="soft small">${f.recipe ? 'My recipe. ' : f.lib ? 'My library. ' : ''}${esc(sizes(f)[0][0])}: ${num(worth(f, 1, 0).cal)} cal, ${num(worth(f, 1, 0).pro)} g protein</span></div><button data-act="pickfood" data-v="${f.id}">Choose</button></li>`).join('')}</ul>` : '<p>No match. Try a simpler word, or type it in yourself.</p>'; };
 
 // One line of the daily totals: what was eaten, the suggested amount, and a bar
 const nutRow = ([k, l, u], sum, t) => { const cap = k === 'sat' || k === 'na', pct = t[k] ? sum[k] / t[k] * 100 : 0;
   return `<div class="nut"><div class="row"><b>${l}</b><span>${num(sum[k])} ${u} <span class="soft">${cap ? 'of ' + num(t[k]) + ' ' + u + ' at most' : 'of ' + (k === 'pro' && t.low ? `${num(t.low)} to ${num(t.high)}` : num(t[k])) + ' ' + u}, ${Math.round(pct)}%</span></span></div><div class="track"><i class="${cap && pct > 100 ? 'over' : ''}" style="width:${Math.min(100, pct)}%"></i></div></div>`; };
 const total = L => Object.fromEntries(NUT.map(([k]) => [k, L.reduce((n, f) => n + (+f[k] || 0), 0)]));
 
-const food = () => { if (nd) return goals(); getFoods(); const L = all('f').filter(f => f.day === foodDay).sort((a, b) => a.at - b.at), water = items[mine('h-' + foodDay)]?.n || 0, e = edit && items[edit], sum = total(L), kind = dayKind(foodDay), t = targets(prof()?.nut, kind.v === 'rest'), two = prof()?.nut?.mode && prof().nut.two, f1 = food1 && foodBy(food1.id);
- const recent = [...new Map(all('f').reverse().map(f => [f.name.toLowerCase(), f])).values()].reverse().slice(0, 8);   // last 8 different foods
+// Everything for adding a food: scan, search, type it in, or pick a recent one. e is the entry being edited, if any.
+// The recipe editor uses it too, and then foods go into the recipe instead of the day
+const addBlock = e => { const f1 = food1 && foodBy(food1.id), recent = [...new Map(all('f').reverse().map(f => [f.name.toLowerCase(), f])).values()].reverse().slice(0, 8);   // last 8 different foods
+ return prod ? prodForm() : f1 ? `<div class="pickfood"><h3>${esc(f1.name)}</h3>${/^b-/.test(f1.id) ? `<button class="txt" style="margin-left:-8px" data-act="fixprod">Fix label numbers</button>` : ''}<div class="two" style="margin-top:12px"><div><label for="pfq">How many</label><input id="pfq" type="number" inputmode="decimal" min="0" max="5000" step="any" enterkeyhint="done" data-in="pf" data-f="q" value="${esc(food1.q)}"></div><div><label for="pfi">Serving</label><select id="pfi" data-in="pf" data-f="i">${sizes(f1).map(([l, g], i) => `<option value="${i}" ${i === +food1.i ? 'selected' : ''}>${esc(l)}${f1.lib || / g$|gram|ounce/.test(l) ? '' : ` (${num(g)} g)`}</option>`).join('')}</select></div></div><div id="pfacts">${facts(worth(f1, food1.q, food1.i))}</div>${mk ? '' : mealPick(e?.meal) + noteBox(e?.note)}<button class="go" style="margin-top:14px" data-act="savefood">${e ? 'Save' : 'Add to ' + (mk ? mk.type : nice(foodDay).toLowerCase())}</button><button class="txt" data-act="stopedit">Cancel</button></div>`
+ : own || (e && !e.f) ? `<form data-form="food"><div><label for="fname">What did you have?</label><input id="fname" required maxlength="120" value="${esc(e?.name)}" autocomplete="off"></div><div><label for="famt">Portion (optional)</label><input id="famt" maxlength="80" value="${esc(e?.amt)}" placeholder="1 cup" autocomplete="off"></div>${mk ? '' : `<div>${mealPick(e?.meal)}</div>`}<p class="soft small">Copy these from the label for the amount you ${mk?.type === 'recipe' ? 'put in' : 'ate'}. Leave blank anything you don’t know.</p>
+ <div class="two">${NUT.map(([k, l, u]) => `<div><label for="f-${k}">${l}${u ? ` (${u})` : ''}</label><input id="f-${k}" type="number" min="0" max="20000" step="any" inputmode="decimal" value="${esc(e?.[k])}"></div>`).join('')}</div>${mk ? '' : noteBox(e?.note)}<button class="go">${e ? 'Save' : 'Add'}</button><button type="button" class="txt" data-act="stopedit">Cancel</button></form>`
+ : `<button class="go" style="margin-bottom:18px" data-act="scan">Scan barcode</button><label for="fq2">Search foods</label><input id="fq2" type="search" data-in="fq" value="${esc(fq)}" placeholder="chicken breast, banana, oatmeal" autocomplete="off"><div id="fhits">${foodHits()}</div><button class="txt" style="margin-left:-8px" data-act="ownfood">Type it in from a label instead</button>
+ ${recent.length ? `<p class="soft" style="margin-top:12px">Add again:</p><div class="chips">${recent.map(f => `<button data-act="again" data-v="${f.id}">${esc(f.name)}</button>`).join('')}</div>` : ''}`; };
+
+const food = () => { if (nd) return goals(); getFoods(); if (mk) return maker(); const L = all('f').filter(f => f.day === foodDay).sort((a, b) => a.at - b.at), water = items[mine('h-' + foodDay)]?.n || 0, e = edit && items[edit], sum = total(L), kind = dayKind(foodDay), t = targets(prof()?.nut, kind.v === 'rest'), two = prof()?.nut?.mode && prof().nut.two;
  const kcal = {pro:sum.pro * 4, carb:sum.carb * 4, fat:sum.fat * 9}, all3 = kcal.pro + kcal.carb + kcal.fat, gaps = L.filter(f => ['cal','pro','carb','fat'].some(k => f[k] === '' || f[k] == null)).length;
  const week = [...Array(7).keys()].map(i => all('f').filter(f => f.day === shift(foodDay, -i))).filter(d => d.length);       // the last 7 days that have entries
  return `<section class="hero"><div class="row" style="flex-wrap:nowrap"><button class="txt" data-act="day" data-v="-1" aria-label="Previous day">Earlier</button><h1 class="grow" style="text-align:center">${nice(foodDay)}</h1><button class="txt" data-act="day" data-v="1" ${foodDay >= dayOf() ? 'disabled' : ''} aria-label="Next day">Later</button></div>
@@ -617,15 +629,83 @@ const food = () => { if (nd) return goals(); getFoods(); const L = all('f').filt
  ${all3 ? `<p class="small">Calories so far come from ${Math.round(kcal.pro / all3 * 100)}% protein, ${Math.round(kcal.carb / all3 * 100)}% carbs and ${Math.round(kcal.fat / all3 * 100)}% fat.</p>` : ''}
  ${gaps ? `<p class="small soft">${gaps} ${gaps === 1 ? 'entry is' : 'entries are'} missing some amounts, so your real totals may be higher.</p>` : ''}
  <p class="small soft" style="margin-bottom:4px">Suggested amounts: ${t.from.toLowerCase()}.</p><button data-act="goals">Change suggested amounts</button>
- <h2>${e ? 'Edit food' : 'Add food'}</h2>
- ${prod ? prodForm() : f1 ? `<div class="pickfood"><h3>${esc(f1.name)}</h3>${/^b-/.test(f1.id) ? `<button class="txt" style="margin-left:-8px" data-act="fixprod">Fix label numbers</button>` : ''}<div class="two" style="margin-top:12px"><div><label for="pfq">How many</label><input id="pfq" type="number" inputmode="decimal" min="0" max="5000" step="any" enterkeyhint="done" data-in="pf" data-f="q" value="${esc(food1.q)}"></div><div><label for="pfi">Serving</label><select id="pfi" data-in="pf" data-f="i">${sizes(f1).map(([l, g], i) => `<option value="${i}" ${i === +food1.i ? 'selected' : ''}>${esc(l)}${f1.lib || / g$|gram|ounce/.test(l) ? '' : ` (${num(g)} g)`}</option>`).join('')}</select></div></div><div id="pfacts">${facts(worth(f1, food1.q, food1.i))}</div>${mealPick(e?.meal)}${noteBox(e?.note)}<button class="go" style="margin-top:14px" data-act="savefood">${e ? 'Save' : 'Add to ' + nice(foodDay).toLowerCase()}</button><button class="txt" data-act="stopedit">Cancel</button></div>`
- : own || (e && !e.f) ? `<form data-form="food"><div><label for="fname">What did you have?</label><input id="fname" required maxlength="120" value="${esc(e?.name)}" autocomplete="off"></div><div><label for="famt">Portion (optional)</label><input id="famt" maxlength="80" value="${esc(e?.amt)}" placeholder="1 cup" autocomplete="off"></div><div>${mealPick(e?.meal)}</div><p class="soft small">Copy these from the label for the amount you ate. Leave blank anything you don’t know.</p>
- <div class="two">${NUT.map(([k, l, u]) => `<div><label for="f-${k}">${l}${u ? ` (${u})` : ''}</label><input id="f-${k}" type="number" min="0" max="20000" step="any" inputmode="decimal" value="${esc(e?.[k])}"></div>`).join('')}</div>${noteBox(e?.note)}<button class="go">${e ? 'Save' : 'Add'}</button><button type="button" class="txt" data-act="stopedit">Cancel</button></form>`
- : `<button class="go" style="margin-bottom:18px" data-act="scan">Scan barcode</button><label for="fq2">Search foods</label><input id="fq2" type="search" data-in="fq" value="${esc(fq)}" placeholder="chicken breast, banana, oatmeal" autocomplete="off"><div id="fhits">${foodHits()}</div><button class="txt" style="margin-left:-8px" data-act="ownfood">Type it in from a label instead</button>
- ${recent.length ? `<p class="soft" style="margin-top:12px">Add again:</p><div class="chips">${recent.map(f => `<button data-act="again" data-v="${f.id}">${esc(f.name)}</button>`).join('')}</div>` : ''}`}
- <h2>Eaten</h2>${L.length ? [...new Set([...meals(), ...L.map(f => f.meal)])].map(m => { const M = L.filter(f => f.meal === m); return M.length ? `<div class="row" style="justify-content:space-between;margin-top:18px"><h3>${esc(m)}</h3><span class="soft">${num(total(M).cal)} cal</span></div><ul class="list">${M.map(f => `<li style="flex-wrap:wrap"><div style="flex:1 1 200px"><b>${esc(f.name)}</b>${f.amt ? `<br><span class="soft small">${esc(f.amt)}</span>` : ''}<br><span class="soft small">${esc([f.cal !== '' && f.cal != null && num(f.cal) + ' cal', ...[['pro','protein'],['carb','carbs'],['fat','fat']].map(([k, l]) => f[k] !== '' && f[k] != null && num(f[k]) + ' g ' + l)].filter(Boolean).join(', '))}</span>${f.note ? `<br><span class="small">${esc(f.note)}</span>` : ''}</div><button class="txt" data-act="editfood" data-v="${f.id}">Edit</button><button class="txt" data-act="del" data-v="${f.id}">Delete</button></li>`).join('')}</ul>` : ''; }).join('') : '<p class="soft">Nothing logged for this day yet.</p>'}
+ ${undo ? `<div class="won" id="undo" role="status" style="margin-top:18px;display:flex;align-items:center;justify-content:space-between"><span>${esc(undo.say)}</span><button class="txt" style="color:inherit" data-act="undomeal">Undo</button></div>` : ''}${!e && saved().length ? mealList() : ''}<h2 id="addfood">${e ? 'Edit food' : 'Add food'}</h2>
+ ${addBlock(e)}
+ ${e || saved().length ? '' : mealList()}
+ <h2>Eaten</h2>${L.length ? [...new Set([...meals(), ...L.map(f => f.meal)])].map(m => { const M = L.filter(f => f.meal === m); return M.length ? `<div class="row" style="justify-content:space-between;margin-top:18px"><h3>${esc(m)}</h3><span class="soft">${num(total(M).cal)} cal</span></div><button class="txt" style="margin-left:-8px" data-act="keepmeal" data-v="${esc(m)}">Save as a meal</button><ul class="list">${M.map(f => `<li style="flex-wrap:wrap"><div style="flex:1 1 200px"><b>${esc(f.name)}</b>${f.amt ? `<br><span class="soft small">${esc(f.amt)}</span>` : ''}<br><span class="soft small">${esc([f.cal !== '' && f.cal != null && num(f.cal) + ' cal', ...[['pro','protein'],['carb','carbs'],['fat','fat']].map(([k, l]) => f[k] !== '' && f[k] != null && num(f[k]) + ' g ' + l)].filter(Boolean).join(', '))}</span>${f.note ? `<br><span class="small">${esc(f.note)}</span>` : ''}</div><button class="txt" data-act="editfood" data-v="${f.id}">Edit</button><button class="txt" data-act="del" data-v="${f.id}">Delete</button></li>`).join('')}</ul>` : ''; }).join('') : '<p class="soft">Nothing logged for this day yet.</p>'}
  <h2>Water</h2><div class="row"><div class="grow"><span class="big">${water}</span> ${water === 1 ? 'cup' : 'cups'} <span class="soft small">(8 fl oz each)</span></div><button data-act="water" data-v="-1" aria-label="Remove a cup" ${water ? '' : 'disabled'}>−</button><button data-act="water" data-v="1" aria-label="Add a cup">+</button></div>
  ${week.length > 1 ? `<h2>Daily average</h2><p class="soft small">Over the ${week.length} days with entries in this week.</p>${NUT.map(([k, l, u]) => `<div class="hist"><span>${l}</span><b>${num(week.reduce((n, d) => n + total(d)[k], 0) / week.length)} ${u}</b></div>`).join('')}` : ''}</div>`; };
+
+/* =====================================================================
+   SECTION 6B - SAVED MEALS AND RECIPES
+   Both are records of kind 'm' holding a list of foods:
+     meal    logs every food in it as its own entry
+     recipe  is cooked in a batch, and logs as one entry by the serving
+   A food in the list is {name, q, u, f, i, cal...}: q amounts of unit u,
+   with nutrition numbers for all q together. f and i remember which
+   library food and serving size it came from.
+   ===================================================================== */
+let mk = null;                                           // the meal or recipe open in the editor
+let ea = null;                                           // a meal being logged with changed amounts: {id, qs:[...]}
+let undo = null;                                         // the entries just added, so one tap can take them back: {ids, say}
+let lk = false, allm = false;                            // "add from a link" box open; whole list showing
+// Write an amount the way a person would: "2 cups", "1.5 × 1 cup (158 g)"
+const amtOf = (q, l) => /^(gram|ounce|ml|serving)$/.test(l) ? `${q} ${l}${q === 1 || l === 'ml' ? '' : 's'}` : q === 1 ? l : `${q} × ${l}`;
+const saved = () => all('m');
+const nums = v => Object.fromEntries(NUT.map(([k]) => [k, v[k] ?? '']));                    // just the nutrition numbers
+// The same food in a different amount. Calories and sodium are whole numbers, the rest keep one decimal
+const rescale = (t, q) => ({...t, q, ...Object.fromEntries(NUT.map(([k]) => [k, t[k] === '' || t[k] == null ? '' : +(t[k] * q / t.q).toFixed(k === 'cal' || k === 'na' ? 0 : 1)]))});
+// Turn a logged food into a list item. If its serving size can't be found, its written amount becomes the unit
+const itemOf = f => { const from = f.f && +f.q > 0 && foodBy(f.f), u = from && sizes(from)[f.i]?.[0]; return {name:f.name, q:u ? +f.q : 1, u:u || f.amt || '', ...(u ? {f:f.f, i:+f.i} : {}), ...nums(f)}; };
+// One serving of a recipe. null where none of its foods list that number
+const perServing = m => { const sum = total(m.items), s = +m.servings || 1; return Object.fromEntries(NUT.map(([k]) => [k, m.items.some(t => t[k] !== '' && t[k] != null) ? sum[k] / s : null])); };
+// Recipes as foods for the search list: by the serving, and by weight if the cooked weight is known
+const recipeFoods = () => saved().filter(m => m.type === 'recipe').map(m => { const p = perServing(m); return {id:'r-' + m.id, name:m.name, brand:'', lib:true, recipe:true, rank:3, per:NUT.map(([k]) => p[k]), size:[['serving', 100], ...(+m.grams > 0 ? [['gram', 100 * (+m.servings || 1) / m.grams]] : [])], text:m.name.toLowerCase() + ' recipe'}; });
+
+/* ----- The list on the Food tab ----- */
+const mealSay = m => { const s = m.type === 'recipe' ? perServing(m) : total(m.items); return `${m.type === 'recipe' ? 'Recipe, per serving' : `${m.items.length} ${m.items.length === 1 ? 'food' : 'foods'}${m.meal ? ', ' + m.meal : ''}`}: ${num(s.cal || 0)} cal, ${num(s.pro || 0)} g protein`; };
+const mealList = () => { const used = {}; for (const f of all('f')) if (f.m && !used[f.m]) used[f.m] = f.at;            // when each was last logged; most recent first
+  const L = saved().sort((a, b) => (used[b.id] || 0) - (used[a.id] || 0) || a.name.localeCompare(b.name)), few = allm ? L : L.slice(0, 4);
+  return `<h2>Saved meals and recipes</h2>${L.length ? `<ul class="list">${few.map(m => `<li style="flex-wrap:wrap"><div style="flex:1 1 180px"><h3>${esc(m.name)}</h3><span class="soft small">${esc(mealSay(m))}</span></div><button data-act="addmeal" data-v="${m.id}" aria-label="Add ${esc(m.name)}">Add</button>
+    <div style="flex-basis:100%;margin:-6px 0 0 -8px">${m.type === 'meal' ? `<button class="txt" data-act="eachamt" data-v="${m.id}">Change amounts</button>` : ''}<button class="txt" data-act="editmeal" data-v="${m.id}">Edit</button><button class="txt" data-act="sharemeal" data-v="${m.id}">Share</button></div>${ea?.id === m.id ? eachForm(m) : ''}</li>`).join('')}</ul>${L.length > few.length ? `<button class="txt" style="margin-left:-8px" data-act="allmeals">Show all ${L.length}</button>` : ''}`
+    : '<p class="soft">Eat the same things often? Log them once, then tap “Save as a meal” beside that meal under Eaten. For food you cook in batches, make a recipe.</p>'}
+  <div class="row" style="margin-top:12px"><button data-act="newrecipe">Make a recipe</button><button data-act="linkbox" aria-expanded="${lk}">Add from a link</button></div>
+  ${lk ? '<form data-form="link" style="margin-top:12px"><label for="mlink">Paste the link someone shared</label><input id="mlink" required autocomplete="off"><button>Open</button></form>' : ''}`; };
+// Changing amounts for one day only; the saved meal stays as it is
+const eachForm = m => `<div class="gear" style="padding:14px;flex-basis:100%;box-sizing:border-box">${m.items.map((t, i) => `<div style="margin-bottom:12px"><label for="ea${i}">${esc(t.name)} <span class="soft small">${esc(t.u)}</span></label><input id="ea${i}" type="number" inputmode="decimal" min="0" max="5000" step="any" enterkeyhint="done" data-in="ea" data-i="${i}" value="${esc(ea.qs[i])}"></div>`).join('')}<p class="soft small">For this time only. Use 0 to leave something out.</p><button class="go" data-act="addeach">Add to ${esc(nice(foodDay).toLowerCase())}</button><button class="txt" data-act="eachamt" data-v="">Cancel</button></div>`;
+const logMeal = (m, qs) => { const ids = [], meal = m.meal || guess(); m.items.forEach((t, i) => { const q = qs ? +qs[i] : +t.q; if (!(q > 0)) return; const x = rescale(t, q), id = newId('f') + i; ids.push(id);
+    save(id, {k:'f', day:foodDay, at:Date.now() + i, name:t.name, meal, note:'', amt:t.u ? amtOf(q, t.u) : q === 1 ? '' : `${q} ×`, ...(t.f ? {f:t.f, q, i:t.i} : {}), ...nums(x), m:m.id}); });
+  undo = ids.length ? {ids, say:`Added ${ids.length} ${ids.length === 1 ? 'food' : 'foods'} to ${meal}.`} : null; ea = null; };
+
+/* ----- The editor, for both kinds ----- */
+const mkTotal = () => { const L = mk.items.map((t, i) => +mk.qs[i] > 0 ? rescale(t, +mk.qs[i]) : t), rec = mk.type === 'recipe', s = rec ? perServing({...mk, items:L}) : total(L), gap = L.filter(t => t.cal === '' || t.cal == null).length;
+  return `<h3>${rec ? 'One serving' : 'Whole meal'}</h3>${facts(Object.fromEntries(NUT.map(([k]) => [k, s[k] == null ? '' : Math.round(s[k] * 10) / 10])))}${rec && +mk.grams > 0 ? `<p class="soft small">About ${num(mk.grams / (+mk.servings || 1))} g each.</p>` : ''}${gap ? `<p class="soft small">${gap} ${gap === 1 ? 'food has' : 'foods have'} no calories listed, so the real total may be higher.</p>` : ''}`; };
+const maker = () => { const rec = mk.type === 'recipe', box = (f, l, v, more) => `<div><label for="mk-${f}">${l}</label><input id="mk-${f}" data-in="mk" data-f="${f}" enterkeyhint="done" autocomplete="off" value="${esc(v)}" ${more}></div>`;
+  return `<section class="hero"><h1>${mk.got ? 'Shared with you' : `${mk.id ? 'Edit' : 'New'} ${rec ? 'recipe' : 'meal'}`}</h1><p>${mk.got ? 'Check it over, then save it to your own list.' : rec ? 'Add everything that goes in the pot, then log it by the serving.' : 'Everything here is logged together with one tap.'}</p></section><div class="pad"><div style="padding-top:18px" class="chips" role="group" aria-label="Kind">${chip('mktype', 'meal', 'Meal', !rec)}${chip('mktype', 'recipe', 'Recipe', rec)}</div>
+  ${box('name', 'Name', mk.name, `maxlength="80" placeholder="${rec ? 'Turkey chili' : 'Usual breakfast'}"`)}
+  <div class="two" style="margin-top:12px">${rec ? box('servings', 'Servings it makes', mk.servings, 'type="number" inputmode="decimal" min="0.1" max="500" step="any"') + box('grams', 'Cooked weight in grams (optional)', mk.grams, 'type="number" inputmode="decimal" min="0" max="100000" step="any"')
+    : `<div><label for="mk-meal">Log it under</label><select id="mk-meal" data-in="mk" data-f="meal">${[...new Set([...meals(), ...(mk.meal ? [mk.meal] : [])])].map(x => `<option ${x === mk.meal ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>`}</div>
+  <h2>${rec ? 'Ingredients' : 'Foods'}</h2>${mk.items.length ? `<ul class="list">${mk.items.map((t, i) => `<li style="flex-wrap:wrap"><div style="flex:1 1 170px"><b>${esc(t.name)}</b><br><span class="soft small">${esc(t.u === 'gram' || t.u === 'ounce' || t.u === 'serving' ? t.u + 's' : t.u || 'portion')}, <span id="mkc${i}">${t.cal === '' || t.cal == null ? 'no' : num(rescale(t, +mk.qs[i] || t.q).cal)}</span> cal</span></div><input id="mkq${i}" aria-label="How many: ${esc(t.name)}" style="width:92px" type="number" inputmode="decimal" min="0" max="5000" step="any" enterkeyhint="done" data-in="mk" data-f="q" data-i="${i}" value="${esc(mk.qs[i])}"><button class="txt" data-act="mkdrop" data-v="${i}" aria-label="Remove ${esc(t.name)}">Remove</button></li>`).join('')}</ul>` : '<p class="soft">Nothing yet. Add the first one below.</p>'}
+  ${mk.items.length ? `<div id="mktot" style="margin-top:18px">${mkTotal()}</div>` : ''}${mk.msg ? `<p class="warn" role="status">${esc(mk.msg)}</p>` : ''}
+  <div class="row" style="margin-top:14px"><button class="go" data-act="savemk">${mk.got ? 'Save to mine' : 'Save'}</button></div><button class="txt" style="margin-left:-8px" data-act="stopmk">Cancel</button>${mk.id ? '<button class="txt" data-act="delmk">Delete</button>' : ''}
+  <h2>Add ${rec ? 'an ingredient' : 'a food'}</h2>${addBlock(null)}</div>`; };
+// Open the editor. qs holds what's typed in each amount box, so numbers always scale from the saved amount
+const openMk = m => { mk = {type:'meal', name:'', meal:guess(), servings:rec1(m), grams:'', items:[], ...m}; mk.qs = mk.items.map(t => t.q); edit = null; food1 = null; own = false; prod = null; ea = null; undo = null; fq = ''; shown = ''; tab = 'Food'; };
+const rec1 = m => m?.type === 'recipe' ? 4 : 1;                                                            // a new recipe starts at 4 servings
+const mkAdd = t => { mk.items.push(t); mk.qs.push(t.q); mk.msg = ''; food1 = null; own = false; fq = ''; keepY(); $('#mktot')?.scrollIntoView({block:'center'}); };
+
+/* ----- Sharing -----
+   The whole recipe travels inside the link, after the #, so nothing is uploaded.
+   Library ids are left out, because they only mean something on the sender's phone. */
+const pack = m => { const small = [m.type === 'recipe' ? 1 : 0, m.name, +m.servings || 1, m.grams || '', m.meal || '', m.items.map(t => [t.name, t.q, t.u, ...NUT.map(([k]) => t[k] ?? '')])];
+  return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(small)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };      // safe characters for a web address
+const unpack = text => { try { const code = String(text).match(/#meal=([\w-]+)/)?.[1]; if (!code || code.length > 40000) return null;
+    const [rec, name, servings, grams, meal, L] = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+    return clean({x:{k:'m', type:rec ? 'recipe' : 'meal', name, servings, grams, meal, items:L.map(([name, q, u, ...v]) => ({name, q, u, ...Object.fromEntries(NUT.map(([k], i) => [k, v[i]]))}))}}).x || null; } catch { return null; } };     // same checks as a backup file
+// A shared link opened this page: show what's in it, and tidy the address
+const fromLink = () => { if (!/^#meal=/.test(location.hash)) return; const got = unpack(location.hash); history.replaceState(null, '', location.pathname);
+  if (!got) return note('That shared link looks incomplete. Ask for it again.'); const {k, at, ...m} = got; openMk({...m, got:true}); render();
+  if (!prof()) note('Someone shared a recipe with you. If KeeferForge is already on your Home Screen, copy the link and use Food, then “Add from a link” there. If you’re new, set up your plan first and the recipe will be waiting under Food.'); };
 
 // ----- Suggested amounts: where they come from, and the details behind an estimate -----
 const goalSum = () => nd.two && nd.mode ? `<h3>Training days</h3>${goalList(false)}<h3 style="margin-top:20px">Rest days</h3>${goalList(true)}` : goalList(false);
@@ -705,7 +785,7 @@ let shown = '';
 const render = () => {
   if (!ready) return;
   if (!prof() && !draft) draft = {...blank, areas:[], eq:[], skip:[], flags:[], openS:['a-google','why','goal','lvl','gear','safe'], fresh:1};       // first visit: start setup
-  const key = draft ? 'setup' + who + (draft.view || '') : tab + (open || '') + foodDay + (edit || '') + (food1?.id || '') + own + !!nd + (nd?.mode || '') + (cw ? 'cw' : '') + pick + who, same = key === shown, typed = {}, focus = document.activeElement?.id;
+  const key = draft ? 'setup' + who + (draft.view || '') : tab + (mk ? 'mk' + (mk.id || '') + mk.type + mk.items.length : '') + (ea?.id || '') + (open || '') + foodDay + (edit || '') + (food1?.id || '') + own + !!nd + (nd?.mode || '') + (cw ? 'cw' : '') + pick + who, same = key === shown, typed = {}, focus = document.activeElement?.id;
   if (same) document.querySelectorAll('#view input[id],#view textarea[id],#view select[id]').forEach(i => { typed[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
   $('#view').innerHTML = draft ? setup() : {Today:today, Plan:plan, Moves:moves, Food:food, Progress:progress, Account:account}[tab]();
   if (same) { for (const id in typed) { const i = document.getElementById(id); if (i) i.type === 'checkbox' ? i.checked = typed[id] : i.type !== 'file' && (i.value = typed[id]); } if (focus) document.getElementById(focus)?.focus({preventScroll:true}); }
@@ -788,7 +868,7 @@ const ACT = {
   savecw: () => { save(cw.id || newId('c'), {k:'c', at:cw.id ? items[cw.id].at : Date.now(), name:cw.name.trim() || 'My workout', moves:cw.moves}); cw = null; },
   startcw: v => begin(items[v].name, known(items[v].moves)), startst: v => begin(v, starter(preset(v))),
   // People sharing the account
-  person: v => { who = v; try { localStorage.setItem('keeferforge-who', v); } catch {} cw = null; edit = null; food1 = null; nd = null; mf = null; draft = null; tab = 'Today'; },
+  person: v => { who = v; try { localStorage.setItem('keeferforge-who', v); } catch {} mk = null; ea = null; undo = null; cw = null; edit = null; food1 = null; nd = null; mf = null; draft = null; tab = 'Today'; },
   delperson: (v, b) => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to delete everything for ' + nameOf(who); return false; } const id = who; ACT.person(''); for (const k of Object.keys(items)) if (k === id || items[k]?.who === id) put(k, null); },
   swap: () => { asFig = !asFig; },                       // video or figure on a move's page
   example: () => { draft.text = 'My doctor says my posture is what’s bothering my back'; $('#say').value = draft.text; draft.areas = readNote(draft.text); draft.focus = 'posture'; },
@@ -809,9 +889,9 @@ const ACT = {
   adjust: () => { draft = {...blank, ...prof(), gear:JSON.parse(JSON.stringify(prof().gear || {})), flags:[], openS:['goal','lvl','time'], view:'plan'}; }, cancel: () => { draft = null; if (!prof()) ACT.person(''); }, switch: v => setProf({focus:v}),
   hide: v => setProf({skip:[...prof().skip, v]}), show: v => setProf({skip:prof().skip.filter(x => x !== v)}),
   startplan: () => begin(FOCUS[prof().focus], build(prof(), nextNo()), true), quick: v => { const ms = quick(QUICK[v]); if (ms.length) begin(v, ms); },
-  day: v => { const d = shift(foodDay, +v); if (d <= dayOf()) foodDay = d; edit = null; food1 = null; own = false; },
+  day: v => { undo = null; ea = null; const d = shift(foodDay, +v); if (d <= dayOf()) foodDay = d; edit = null; food1 = null; own = false; },
   water: v => { const id = mine('h-' + foodDay), n = Math.max(0, (items[id]?.n || 0) + +v); save(id, {k:'h', day:foodDay, n, at:Date.now()}); },
-  again: v => { const {id, ...f} = {id:v, ...items[v]}; save(newId('f'), {...f, day:foodDay, meal:guess(), at:Date.now()}); }, editfood: v => { const f = items[v]; prod = null; edit = v; own = false; food1 = f.f && foodBy(f.f) ? {id:f.f, q:f.q, i:f.i} : null; if (!food1) own = true; render(); $('.pickfood,form[data-form=food]')?.scrollIntoView({block:'center'}); return false; },
+  again: v => { if (mk) { mkAdd(itemOf(items[v])); return false; } undo = null; const {id, ...f} = {id:v, ...items[v]}; save(newId('f'), {...f, day:foodDay, meal:guess(), at:Date.now()}); }, editfood: v => { const f = items[v]; prod = null; edit = v; own = false; food1 = f.f && foodBy(f.f) ? {id:f.f, q:f.q, i:f.i} : null; if (!food1) own = true; render(); $('.pickfood,form[data-form=food]')?.scrollIntoView({block:'center'}); return false; },
   // Barcode scanner
   scan: () => { openScan(); return false; }, scanoff: () => { closeScan(); return false; }, scanretry: () => { lookUp(prod.code); return false; }, fixprod: () => { const v = items[mine(food1.id)]; if (v) prod = {...v, fix:true}; showPick(); return false; },
   scanlight: (v, b) => { if (!cam?.stream) return false; cam.lit = !cam.lit; b.setAttribute('aria-pressed', cam.lit); cam.stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:cam.lit}]}).catch(() => {}); return false; },
@@ -819,7 +899,22 @@ const ACT = {
   pickfood: v => { food1 = {id:v, q:1, i:0}; edit = null; keepY(); $('.pickfood').scrollIntoView({block:'center'}); return false; }, ownfood: () => { own = true; keepY(); return false; },
   // Save a food chosen from the list, keeping how it was measured so it can be edited
   savefood: () => { const f = foodBy(food1.id), q = +food1.q; if (!(q > 0)) return false; const [l] = sizes(f)[food1.i], old = edit && items[edit];
-    save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:f.name, meal:$('#fmeal').value, note:$('#fnote').value.trim(), f:f.id, q, i:+food1.i, amt:/^(gram|ounce|ml)$/.test(l) ? `${q} ${l}${q === 1 || l === 'ml' ? '' : 's'}` : q === 1 ? l : `${q} × ${l}`, ...worth(f, q, food1.i)}); food1 = null; edit = null; fq = ''; shown = ''; keepY(); return false; },
+    if (mk) { mkAdd({name:f.name, q, u:l, f:f.id, i:+food1.i, ...worth(f, q, food1.i)}); return false; }                // building a meal or recipe
+    undo = null;
+    save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:f.name, meal:$('#fmeal').value, note:$('#fnote').value.trim(), f:f.id, q, i:+food1.i, amt:amtOf(q, l), ...(f.recipe ? {m:f.id.slice(2)} : {}), ...worth(f, q, food1.i)}); food1 = null; edit = null; fq = ''; shown = ''; keepY(); return false; },
+  // Saved meals and recipes. A meal logs at once; a recipe asks how much
+  addmeal: v => { const m = items[v]; if (!m) return; if (m.type === 'recipe') { food1 = {id:'r-' + v, q:1, i:0}; edit = null; own = false; prod = null; undo = null; keepY(); $('.pickfood')?.scrollIntoView({block:'center'}); return false; } logMeal(m); shown = ''; keepY(); $('#undo')?.scrollIntoView({block:'center'}); return false; },
+  eachamt: v => { ea = v && ea?.id !== v ? {id:v, qs:items[v].items.map(t => t.q)} : null; shown = ''; keepY(); return false; }, addeach: () => { logMeal(items[ea.id], ea.qs); shown = ''; keepY(); $('#undo')?.scrollIntoView({block:'center'}); return false; },
+  undomeal: () => { for (const id of undo.ids) put(id, null); undo = null; shown = ''; keepY(); return false; }, allmeals: () => { allm = true; keepY(); return false; },
+  keepmeal: v => { openMk({meal:v, items:all('f').filter(f => f.day === foodDay && f.meal === v).sort((a, b) => a.at - b.at).map(itemOf)}); }, newrecipe: () => { openMk({type:'recipe'}); }, editmeal: v => { openMk({...JSON.parse(JSON.stringify(items[v])), id:v}); },
+  linkbox: () => { lk = !lk; keepY(); $('#mlink')?.focus(); return false; },
+  sharemeal: async v => { const m = items[v], url = location.origin + location.pathname + '#meal=' + pack(m); try { if (navigator.share) await navigator.share({title:m.name, text:`${m.name}, from KeeferForge`, url}); else { await navigator.clipboard.writeText(url); note('Link copied. Paste it into a message.'); } } catch (e) { if (e.name !== 'AbortError') note('Couldn’t share the link. Try again.'); } },
+  mktype: v => { mk.type = v; if (v === 'recipe' && !(+mk.servings > 1)) mk.servings = 4; shown = ''; keepY(); return false; }, mkdrop: v => { mk.items.splice(+v, 1); mk.qs.splice(+v, 1); shown = ''; keepY(); return false; }, stopmk: () => { mk = null; food1 = null; own = false; prod = null; fq = ''; },
+  savemk: () => { const name = String(mk.name).trim(), rec = mk.type === 'recipe', bad = !name ? 'Give it a name first.' : !mk.items.length ? 'Add at least one food first.' : rec && !(+mk.servings > 0) ? 'Enter how many servings it makes.' : mk.qs.some(q => !(+q > 0)) ? 'Every amount needs to be more than 0. Use Remove to take a food out.' : '';
+    if (bad) { mk.msg = bad; keepY(); return false; }
+    save(mk.id || newId('m'), {k:'m', at:(mk.id && items[mk.id]?.at) || Date.now(), type:mk.type, name, meal:rec ? '' : mk.meal, servings:rec ? +mk.servings : 1, grams:rec && +mk.grams > 0 ? +mk.grams : '', items:mk.items.map((t, i) => rescale(t, +mk.qs[i]))});
+    mk = null; food1 = null; own = false; fq = ''; lk = false; undo = null; },
+  delmk: (v, b) => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap to confirm'; return false; } put(mk.id, null); mk = null; },
   // Google Sheets
   gsign: () => { signIn(() => linked() ? sync() : findSheets()); return false; }, gsync: () => { if (signedIn()) sync(); else signIn(sync); return false; }, gnow: () => { sync(); return false; },
   gmake: (v, b) => { if (!signedIn()) { signIn(() => ACT.gmake(v)); return false; } if (b) b.disabled = true; makeSheet(v).then(() => { shown = shown || 'x'; keepY(); }); return false; }, gpick: v => { if (signedIn()) pickSheet(v); else signIn(() => pickSheet(v)); return false; },
@@ -877,6 +972,8 @@ document.addEventListener('input', ev => { const i = ev.target, k = i.dataset.in
   if (k === 'gear') { gearSet(i.dataset.i, i.dataset.f, i.value); $(`#g-${i.dataset.i}-say`).textContent = gearSay(draft, i.dataset.i); $(`#sum-g-${i.dataset.i}`).textContent = rangeOf(draft, i.dataset.i); const all = $('#sum-gear'); if (all) all.textContent = gearSum(draft); }
   if (k === 'fq') { fq = i.value; $('#fhits').innerHTML = foodHits(); }
   if (k === 'pf') { food1[i.dataset.f] = i.value; $('#pfacts').innerHTML = facts(worth(foodBy(food1.id), food1.q, food1.i)); }
+  if (k === 'mk') { const f = i.dataset.f, n = +i.dataset.i; if (f === 'q') { mk.qs[n] = i.value; const t = mk.items[n]; if (+i.value > 0 && t.cal !== '' && t.cal != null) $('#mkc' + n).textContent = num(rescale(t, +i.value).cal); } else mk[f] = i.value; mk.msg = ''; $('#view .warn')?.remove(); const box = $('#mktot'); if (box) box.innerHTML = mkTotal(); }
+  if (k === 'ea') ea.qs[+i.dataset.i] = i.value;
   if (k === 'nd') { const f = i.dataset.f, v = +i.value || '';
     if (f === 'n-special') nd.special = i.checked; if (f === 'n-two') { nd.two = i.checked; shown = ''; keepY(); return; }
     if (f.startsWith('r-')) nd.rest = {...nd.rest, [f.slice(2)]:v};
@@ -895,8 +992,11 @@ document.addEventListener('input', ev => { const i = ev.target, k = i.dataset.in
 document.addEventListener('submit', ev => { ev.preventDefault(); const val = id => $('#' + id).value.trim();
   if (ev.target.dataset.form === 'code') { const code = tidy(val('scancode')); if (!code) return scanSay('That number doesn’t look right. Type every digit under the barcode, including the small ones at each end.'); closeScan(); lookUp(code); return; }
   if (ev.target.dataset.form === 'prod') { if (val('pr-name') && val('pr-size')) saveProd(val); return; }
+  if (ev.target.dataset.form === 'link') { const got = unpack(val('mlink')); if (!got) return note('That doesn’t look like a KeeferForge recipe link. Copy the whole link and try again.'); note(''); const {k, at, ...m} = got; lk = false; openMk({...m, got:true}); render(); return; }
   if (ev.target.dataset.form === 'food') { if (!val('fname')) return; const old = edit && items[edit], v = Object.fromEntries(NUT.map(([n]) => [n, val('f-' + n) === '' ? '' : Math.max(0, +val('f-' + n))]));
     if (v.cal === '' && v.pro !== '' && v.carb !== '' && v.fat !== '') v.cal = Math.round(v.pro * 4 + v.carb * 4 + v.fat * 9);     // work out calories from the three macros
+    if (mk) { mkAdd({name:val('fname'), q:1, u:val('famt'), ...v}); return; }                               // building a meal or recipe
+    undo = null;
     save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:val('fname'), meal:val('fmeal'), amt:val('famt'), note:val('fnote'), ...v}); edit = null; own = false; }
   else if (ev.target.dataset.form === 'person') { if (!val('pname')) return; const id = newId('q'); put(id, {k:'q', name:val('pname'), at:Date.now()}); ACT.person(id); render(); return; }
   else { if (!val('aname')) return; save(newId('w'), {k:'w', at:Date.now(), day:dayOf(), name:val('aname'), mins:+val('amin'), tr:$('#atr').checked}); }
@@ -924,7 +1024,7 @@ try { g = {out:{}, ...JSON.parse(localStorage.getItem(GKEY))}; } catch {}
 const keepG = () => { try { localStorage.setItem(GKEY, JSON.stringify(g)); } catch {} };
 const linked = () => !!(g.food || g.work);
 const signedIn = () => token && Date.now() < tokenEnd;
-const sheetOf = k => k === 'f' || k === 'b' ? 'food' : 'work';        // which sheet a kind of record lives in
+const sheetOf = k => k === 'f' || k === 'b' || k === 'm' ? 'food' : 'work';        // which sheet a kind of record lives in
 const waiting = () => Object.values(g.out).filter(k => g[sheetOf(k)]).length;
 
 // Called after every save. Only the first person on this device syncs.
@@ -968,7 +1068,7 @@ const TABLES = {
  food:{tab:'Daily Log', kinds:['f'], cols:[['day','Date',/^date/i,'d'],['meal','Meal Category',/^meal(?!.*note)/i,'t'],['name','Food Item',/^food/i,'t'],['amt','Portion / Serving',/portion|serving/i,'t'],['cal','Calories (kcal)',/^calorie/i,'n'],['pro','Protein (g)',/^protein/i,'n'],['fat','Fat (g)',/^fat/i,'n'],['carb','Carbs (g)',/^carb/i,'n'],['note','Meal Notes',/note/i,'t'],['fib','Fiber (g)',/^fib/i,'n'],['sat','Saturated Fat (g)',/^sat/i,'n'],['na','Sodium (mg)',/^sodium/i,'n'],ID],
    ok:r => r.day && r.name,
    // Keep the "how it was measured" details only while the row still matches them
-   make:(r, old) => { const same = old && old.amt === r.amt && +old.cal === +r.cal && old.f; return {k:'f', ...r, meal:r.meal || 'Snack', ...(same ? {f:old.f, q:old.q, i:old.i} : {})}; }},
+   make:(r, old) => { const same = old && old.amt === r.amt && +old.cal === +r.cal && old.f; return {k:'f', ...r, meal:r.meal || 'Snack', ...(same ? {f:old.f, q:old.q, i:old.i, ...(old.m ? {m:old.m} : {})} : {})}; }},
  work:{tab:'Workouts', kinds:['w'], cols:[['day','Date',/^date/i,'d'],['name','Workout',/^workout/i,'t'],['mins','Minutes',/^minute/i,'n'],['before','Pain Before (0-10)',/before/i,'n'],['after','Pain After (0-10)',/after/i,'n'],['tr','Training Day',/^training/i,'t'],['list','Exercises',/^exercises/i,'t'],['note','Notes',/note/i,'t'],['more','App Details',/^app details/i,'t'],ID],
    ok:r => r.day && r.name,
    row:v => ({...v, tr:v.tr || v.moves?.length ? 'Yes' : 'No', list:[...new Set(v.moves || [])].map(m => X[m]?.name || m).join(', '), more:JSON.stringify({moves:v.moves, plan:v.plan, unit:v.unit})}),
@@ -1042,34 +1142,72 @@ const syncSets = async (sid, info, sent) => { let rows = await readTab(sid, 'Set
    barcode pair up with scanned products both ways; other rows are only read,
    never changed. Extra columns are added the first time a product is saved. */
 const LIBCOLS = [['name',/^food item/i,'Food Item','t'],['brand',/^brand/i,'Brand / Source','t'],['size',/^serving/i,'Serving Size','t'],['cal',/^calorie/i,'Calories (kcal)'],['pro',/^protein/i,'Protein (g)'],['fat',/^fat/i,'Fat (g)'],['carb',/^carb/i,'Carbs (g)'],['fib',/^fib/i,'Fiber (g)'],['sat',/^sat/i,'Saturated Fat (g)'],['na',/^sodium/i,'Sodium (mg)'],['code',/^barcode/i,'Barcode','t']];
+const DISH = 'KeeferForge recipe';                       // the brand that marks a recipe's line in the library
 const syncLib = async (sid, tabs, first) => { const mineB = () => Object.entries(items).filter(([, v]) => v.k === 'b' && !v.who), done = id => { delete g.out[id]; };
   if (first) for (const [id] of mineB()) g.out[id] = 'b';                               // a newly linked sheet gets every product saved here
   const out = Object.entries(g.out).filter(([, k]) => k === 'b').map(([id]) => [id, items[id]]);
-  if (!tabs['Food Library']) { if (!out.length) return; await wantTab(sid, tabs, 'Food Library', LIB); }
+  if (!tabs['Food Library']) { if (!out.length && !Object.values(items).some(m => m.k === 'm' && m.type === 'recipe' && !m.who)) return; await wantTab(sid, tabs, 'Food Library', LIB); }
   const info = tabs['Food Library'], rows = await readTab(sid, 'Food Library'), h = rows.findIndex((r, i) => i < 30 && r.some(x => /^food item/i.test(x)) && r.some(x => /^calorie/i.test(x)));
   if (h < 0) { out.forEach(([id]) => done(id)); return; }                                 // no headings to go by: keep products on this device only
   const at = {}; for (const [k, re] of LIBCOLS) at[k] = rows[h].findIndex(x => re.test(String(x).trim()));
   // Read every row: barcoded ones by code, the rest as plain library foods
-  const cell = (r, k) => at[k] < 0 ? '' : r[at[k]] ?? '', where = {}, seen = new Set(), lib = [];
+  const cell = (r, k) => at[k] < 0 ? '' : r[at[k]] ?? '', where = {}, seen = new Set(), lib = [], dishes = [];
   rows.forEach((r, i) => { const name = String(cell(r, 'name')).trim(); if (i <= h || !name || !cell(r, 'size')) return;      // skips averages and unnamed rows
     const raw = String(cell(r, 'code')).replace(/\D/g, ''), code = raw && tidy(raw.length > 8 ? raw.padStart(13, '0') : raw.padStart(8, '0')), nums = Object.fromEntries(NUT.map(([k]) => [k, readNum(cell(r, k))]));   // a typed number may have lost its leading zeros
+    if (cell(r, 'brand') === DISH) { dishes.push({i, name, size:String(cell(r, 'size')), ...nums}); return; }
     if (code) { if (!where['b-' + code]) where['b-' + code] = {i, v:{k:'b', code, at:items['b-' + code]?.at || Date.now(), name, brand:String(cell(r, 'brand')), size:String(cell(r, 'size')), ...nums}}; return; }
     const id = 'lib-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 70); if (seen.has(id)) return; seen.add(id);
     lib.push({id, name, size:String(cell(r, 'size')), brand:String(cell(r, 'brand')), per:NUT.map(([k]) => nums[k] === '' ? null : nums[k])}); });
+  // Recipes also get a line here, so the library is complete. They're worked out from the recipe, so the app's version wins
+  const dish = Object.entries(items).filter(([, m]) => m.k === 'm' && !m.who && m.type === 'recipe').map(([, m]) => { const p = perServing(m); return {name:m.name, brand:DISH, size:+m.grams > 0 ? `1 serving (${Math.round(m.grams / m.servings)} g)` : '1 serving', code:'', ...Object.fromEntries(NUT.map(([k]) => [k, p[k] == null ? '' : +p[k].toFixed(k === 'cal' || k === 'na' ? 0 : 1)]))}; });
+  const low = v => String(v).trim().toLowerCase(), wanted = new Set(dish.map(d => low(d.name))), stale = dishes.filter((d, n) => !wanted.has(low(d.name)) || dishes.findIndex(x => low(x.name) === low(d.name)) !== n).map(d => d.i);
+  const moved = dish.flatMap(d => { const old = dishes.find(x => low(x.name) === low(d.name)); return old && old.size === d.size && NUT.every(([k]) => old[k] === d[k]) ? [] : [[old?.i ?? -1, d]]; });       // new or changed: [row, or -1, values]
   // Send waiting products: change the matching row, or add a new one
   const send = out.filter(([id, v]) => v && !(first && where[id]));                        // on first linking, the sheet's version wins
-  if (send.length) { let next = Math.max(...rows.slice(h).map(r => r.length)); const miss = LIBCOLS.filter(([k]) => at[k] < 0);
+  const add = [];                                                                             // new lines, added last so row numbers stay true until then
+  if (send.length || moved.length) { let next = Math.max(...rows.slice(h).map(r => r.length)); const miss = LIBCOLS.filter(([k]) => at[k] < 0);
     if (next + miss.length > info.cols) { await call(`${SHEETS}/${sid}:batchUpdate`, 'POST', {requests:[{appendDimension:{sheetId:info.id, dimension:'COLUMNS', length:next + miss.length - info.cols}}]}); info.cols = next + miss.length; }
     await write(sid, miss.map(([k, , head]) => { at[k] = next++; return {range:`'Food Library'!${letter(at[k])}${h + 1}`, values:[[head]]}; }));
-    const cells = v => LIBCOLS.map(([k, , , t]) => [at[k], t === 't' ? lit(v[k]) : v[k] ?? '']), add = [];
-    await write(sid, send.filter(([id]) => where[id]).flatMap(([id, v]) => cells(v).map(([c, x]) => ({range:`'Food Library'!${letter(c)}${where[id].i + 1}`, values:[[x]]}))));
-    for (const [id, v] of send) if (!where[id]) { const line = Array(Math.max(...Object.values(at)) + 1).fill(''); for (const [c, x] of cells(v)) line[c] = x; add.push(line); }
-    // "append" finds the end of the table itself, so it can't land on rows something else just added
-    if (add.length) await call(`${SHEETS}/${sid}/values/${quoted('Food Library', `A${h + 1}:${letter(Math.max(...Object.values(at)))}${h + 1}`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, 'POST', {values:add}); }
+    const cells = v => LIBCOLS.map(([k, , , t]) => [at[k], t === 't' ? lit(v[k]) : v[k] ?? '']);
+    const jobs = [...send.map(([id, v]) => [where[id]?.i ?? -1, v]), ...moved];
+    await write(sid, jobs.filter(([i]) => i >= 0).flatMap(([i, v]) => cells(v).map(([c, x]) => ({range:`'Food Library'!${letter(c)}${i + 1}`, values:[[x]]}))));
+    for (const [i, v] of jobs) if (i < 0) { const line = Array(Math.max(...Object.values(at)) + 1).fill(''); for (const [c, x] of cells(v)) line[c] = x; add.push(line); } }
+  await dropRows(sid, info, stale);                                                            // recipes since renamed or deleted; only lines this app wrote
+  // "append" finds the end of the table itself, so it can't land on rows something else just added
+  if (add.length) await call(`${SHEETS}/${sid}/values/${quoted('Food Library', `A${h + 1}:${letter(Math.max(...Object.values(at)))}${h + 1}`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, 'POST', {values:add});
   const sent = new Set(send.map(([id]) => id)); for (const [id, v] of out) if (items[id] === v) done(id);
   for (const [id] of mineB()) if (!where[id] && !sent.has(id) && !g.out[id]) delete items[id];                    // removed in the sheet
   for (const id in where) if (!sent.has(id) && !g.out[id]) items[id] = where[id].v;                               // added or fixed in the sheet
-  const names = new Set(mineB().map(([, v]) => v.name.toLowerCase())); g.lib = lib.filter(f => !(/^auto added/i.test(f.brand) && names.has(f.name.toLowerCase()))).slice(0, 1000); };   // hide auto-added copies of scanned products
+  const names = new Set([...mineB().map(([, v]) => v.name.toLowerCase()), ...wanted]); g.lib = lib.filter(f => !(/^auto added/i.test(f.brand) && names.has(f.name.toLowerCase()))).slice(0, 1000); };   // hide auto-added copies of scanned products
+
+/* The "Meals and Recipes" tab: one row for each food in a meal or recipe, with the
+   name and serving details repeated so every row makes sense by itself. Rows with the
+   same ID belong together. A changed recipe has its rows removed and written again. */
+const DISHCOLS = [['name','Name','t'],['type','Type','t'],['servings','Servings Made'],['grams','Cooked Weight (g)'],['meal','Usual Meal','t'],['food','Food','t'],['q','Amount'],['u','Unit','t'],['cal','Calories (kcal)'],['pro','Protein (g)'],['fat','Fat (g)'],['carb','Carbs (g)'],['fib','Fiber (g)'],['sat','Saturated Fat (g)'],['na','Sodium (mg)'],['more','App Details','t'],['id','KeeferForge ID','t']];
+const syncMeals = async (sid, tabs, first) => { const T = 'Meals and Recipes', here = () => Object.entries(items).filter(([, v]) => v.k === 'm' && !v.who), requeue = () => { for (const [id] of here()) g.out[id] = 'm'; };
+  if (!tabs[T]) { requeue(); if (!here().length) { for (const id in g.out) if (g.out[id] === 'm') delete g.out[id]; return; } await wantTab(sid, tabs, T, DISHCOLS.map(c => c[1])); }     // new, or deleted by accident: write everything
+  const info = tabs[T], rows = await readTab(sid, T), h = rows.findIndex((r, i) => i < 30 && r.includes('Food') && r.includes('Name')); if (h < 0) throw Error('headings:' + T);
+  const at = Object.fromEntries(DISHCOLS.map(([k, head]) => [k, rows[h].indexOf(head)])), cell = (r, k) => at[k] < 0 ? '' : r[at[k]] ?? ''; if (Object.values(at).some(i => i < 0)) throw Error('headings:' + T);
+  // Gather rows into recipes. A row typed in without an ID joins the recipe of the same name, or starts a new one
+  const group = {}, byName = {}, fresh = [];
+  rows.forEach((r, i) => { const name = String(cell(r, 'name')).trim(), id = String(cell(r, 'id')); if (i > h && name && /^[\w-]{1,90}$/.test(id)) byName[name.toLowerCase()] ??= id; });
+  rows.forEach((r, i) => { const name = String(cell(r, 'name')).trim(), food = String(cell(r, 'food')).trim(); if (i <= h || !name || !food) return; let id = String(cell(r, 'id'));
+    if (!/^[\w-]{1,90}$/.test(id)) { id = byName[name.toLowerCase()] ??= newId('m') + i; fresh.push({range:`'${T}'!${letter(at.id)}${i + 1}`, values:[[lit(id)]]}); }
+    const [f, n] = String(cell(r, 'more')).split('|'), v = group[id] ??= {rows:[], v:{k:'m', at:items[id]?.at || Date.now(), name, type:/^r/i.test(cell(r, 'type')) ? 'recipe' : 'meal', servings:readNum(cell(r, 'servings')), grams:readNum(cell(r, 'grams')), meal:String(cell(r, 'meal')), items:[]}};
+    v.rows.push(i); v.v.items.push({name:food, q:readNum(cell(r, 'q')), u:String(cell(r, 'u')), ...(f ? {f, i:+n || 0} : {}), ...Object.fromEntries(NUT.map(([k]) => [k, readNum(cell(r, k))]))}); });
+  await write(sid, fresh);
+  if (first) { for (const [id] of here()) if (!group[id]) g.out[id] = 'm'; else delete g.out[id]; } else if (!Object.keys(group).length && here().length > 1) requeue();       // an emptied tab is more likely a slip than a wish
+  const out = Object.entries(g.out).filter(([, k]) => k === 'm').map(([id]) => [id, items[id]]), gone = out.flatMap(([id]) => group[id]?.rows || []);
+  // Remove old rows first. If the signal drops after that, the recipe is still waiting here and gets written next time
+  await dropRows(sid, info, gone); let last = h; rows.filter((r, i) => !gone.includes(i)).forEach((r, i) => { if (r.some(x => x !== '')) last = i; });
+  const add = out.flatMap(([, m]) => !m ? [] : m.items.map(t => { const v = {...t, ...m, food:t.name, type:m.type === 'recipe' ? 'Recipe' : 'Meal', more:t.f != null ? `${t.f}|${t.i || 0}` : '', ...nums(t)}, line = Array(Math.max(...Object.values(at)) + 1).fill(''); return [v, line]; }).map(([v, line]) => { for (const [k, , t] of DISHCOLS) line[at[k]] = t === 't' ? lit(v[k]) : v[k] ?? ''; return line; }));
+  add.forEach((line, n) => { let k = n; for (const [id, m] of out) if (m) { if (k < m.items.length) { line[at.id] = lit(id); break; } k -= m.items.length; } });                        // stamp each row with its recipe's ID
+  await addRows(sid, T, info, last + 1, add);
+  // Take the sheet's version of everything that wasn't just sent
+  const sent = new Set(out.map(([id]) => id)), safe = clean(Object.fromEntries(Object.entries(group).filter(([id]) => !sent.has(id)).map(([id, x]) => [id, x.v])));
+  for (const [id, v] of out) if (items[id] === v) delete g.out[id];
+  for (const [id] of here()) if (!sent.has(id) && !g.out[id] && !safe[id]) delete items[id];
+  Object.assign(items, Object.fromEntries(Object.entries(safe).filter(([id]) => !g.out[id]))); };
 
 // A small tab of each day's targets, so a dashboard in the sheet can follow training days too.
 // Covers the last 30 days and the next 14; rewritten only when something in it changes.
@@ -1090,7 +1228,7 @@ const wantTab = async (sid, tabs, name, heads) => { if (tabs[name]) return;
 const sync = async () => { if (!linked()) return; if (!signedIn()) return badge(); if (busy) { again = 1; return; }
   busy = true; say('Syncing…');
   try {
-    if (g.food) { const sid = g.food.id, tabs = await tabsOf(sid), t = TABLES.food; await wantTab(sid, tabs, t.tab, t.cols.map(c => c[1])); await syncTable(sid, t, tabs[t.tab], g.food.first); await syncLib(sid, tabs, g.food.first); delete g.food.first; }
+    if (g.food) { const sid = g.food.id, tabs = await tabsOf(sid), t = TABLES.food; await wantTab(sid, tabs, t.tab, t.cols.map(c => c[1])); await syncTable(sid, t, tabs[t.tab], g.food.first); await syncMeals(sid, tabs, g.food.first); await syncLib(sid, tabs, g.food.first); delete g.food.first; }
     if (g.work) { const sid = g.work.id, tabs = await tabsOf(sid), w = TABLES.work, d = TABLES.data; await wantTab(sid, tabs, w.tab, w.cols.map(c => c[1])); await wantTab(sid, tabs, 'Sets', SETS); await wantTab(sid, tabs, d.tab, d.cols.map(c => c[1]));
       const before = Object.fromEntries(Object.entries(items).filter(([, v]) => v.k === 'w').map(([id, v]) => [id, v])), sent = await syncTable(sid, w, tabs[w.tab], g.work.first);
       for (const id in items) if (items[id].k === 'w' && !items[id].sets && before[id]?.sets) items[id].sets = before[id].sets;
@@ -1102,7 +1240,7 @@ const sync = async () => { if (!linked()) return; if (!signedIn()) return badge(
     say(m === 'signin' ? 'Tap Sync to sign in again.' : m === 'noaccess' ? 'Google wouldn’t open that sheet. It may have been deleted, or it belongs to another Google account.' : m.startsWith('headings:') ? `Couldn’t find the headings on the ${m.slice(9)} tab. It needs a row with Date and the other column names.` : m.startsWith('lost:') ? '' : 'Couldn’t sync just now. Your changes are safe on this device and will be sent later.'); }
   if (again) { again = 0; return sync(); }
   if (prof() && draft && !draft.view && draft.fresh) draft = null;                 // a returning person's plan arrived during setup
-  if (!W && !typing() && !$('#view form[data-form=food],#view form[data-form=prod],.pickfood')) { const y = scrollY; shown = shown || 'x'; render(); scrollTo(0, y); } };
+  if (!W && !typing() && !mk && !ea && !$('#view form[data-form=food],#view form[data-form=prod],.pickfood')) { const y = scrollY; shown = shown || 'x'; render(); scrollTo(0, y); } };
 const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && $('#view').contains(document.activeElement);
 
 /* ----- Choosing, making and finding sheets ----- */
@@ -1229,10 +1367,10 @@ const saveProd = val => { const old = items[mine('b-' + prod.code)]; save(mine('
 const LEFT = 'keeferforge-left';
 const hot = { snapshot: f => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') try { sessionStorage.setItem(LEFT, JSON.stringify({at:Date.now(), today:dayOf(), d:f()})); } catch {} }) };
 try { const l = JSON.parse(sessionStorage.getItem(LEFT)); if (l && Date.now() - l.at < 216e5) { hot.data = l.d; if (l.today !== dayOf()) hot.data.foodDay = dayOf(); } } catch {}
-hot?.snapshot?.(() => ({tab, draft, open, foodDay, edit, W, cw, pick, find, fq, food1, prod:prod?.load ? null : prod, own, nd, mf, accOpen, form:Object.fromEntries([...document.querySelectorAll('#view form input,#view form select,#wnote')].map(i => [i.id, i.value]))}));
+hot?.snapshot?.(() => ({tab, draft, open, foodDay, edit, W, cw, pick, find, fq, food1, prod:prod?.load ? null : prod, own, nd, mf, mk, accOpen, form:Object.fromEntries([...document.querySelectorAll('#view form input,#view form select,#wnote')].map(i => [i.id, i.value]))}));
 // Fetch a data file beside this page; null if it can't be reached
 const load = async f => { try { const a = await fetch(f); return a.ok ? await a.json() : null; } catch { return null; } };
-const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, prod = null, own = false, nd = null, mf = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
+const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, prod = null, own = false, nd = null, mf = null, mk = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
   EX.forEach(adopt);
   const [core, written, drawing] = await Promise.all(['core.json', 'written.json', 'body.json'].map(load));
   (core || []).forEach(e => admit(e)); (written || []).forEach(e => admit(e, 1)); BODY = drawing; for (const id in RECHECK) if (X[id]) X[id].not = RECHECK[id]; indexAll();
@@ -1242,14 +1380,14 @@ const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edi
   render(); paint(); for (const id in d?.form || {}) { const i = document.getElementById(id); if (i) i.value = d.form[id]; }
   if (!still) requestAnimationFrame(tick); else document.querySelectorAll('svg[data-live]').forEach(s => { s.lastElementChild.innerHTML = body(X[s.dataset.live], 1); });
   if (still) new MutationObserver(() => document.querySelectorAll('svg[data-live]:not([data-set])').forEach(s => { s.dataset.set = 1; s.lastElementChild.innerHTML = body(X[s.dataset.live], 1); })).observe(document.body, {childList:true, subtree:true});
-  connect(); if (GOOGLE.client) readyGoogle().catch(() => {}); };
+  connect(); fromLink(); addEventListener('hashchange', fromLink); if (GOOGLE.client) readyGoogle().catch(() => {}); };
 /* Updates: remember which version of this file is running. On coming back to the app,
    ask the site if there's a newer one and reload, unless something is unfinished. */
 let running = '', lastLook = Date.now();
 const version = async () => { try { const a = await fetch('app.js', {method:'HEAD', cache:'no-cache'}); return a.ok ? a.headers.get('etag') || a.headers.get('last-modified') || '' : ''; } catch { return ''; } };
 version().then(v => { running = v; });
 const freshen = async () => { if (document.hidden || Date.now() - lastLook < 6e4) return; lastLook = Date.now(); const v = await version(); if (!running) running = v;       // at most once a minute
-  if (v && v !== running && !W && !cam && !busy && !typing() && !$('#view form[data-form=food],#view form[data-form=prod],.pickfood') && (!draft || draft.view)) location.reload(); };
+  if (v && v !== running && !W && !cam && !busy && !typing() && !mk && !ea && !$('#view form[data-form=food],#view form[data-form=prod],.pickfood') && (!draft || draft.view)) location.reload(); };
 document.addEventListener('visibilitychange', freshen);
 addEventListener('online', () => { if (signedIn()) sync(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && cam) closeScan(); });     // never leave the camera on in the background
