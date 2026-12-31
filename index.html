@@ -6,6 +6,10 @@
 <meta name="description" content="A personal workout, posture and nutrition tracker.">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ffc53a">
+<!-- ===== LIGHT OR DARK: use the choice saved in Account before the page is drawn ===== -->
+<script>
+try { const t = localStorage.getItem('keeferforge-look'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -13,7 +17,17 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Gabarito:wght@600;700&display=swap">
 <style>
 /* ===== SHARED STYLES: colour tokens, base text, buttons and fields ===== */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#1c1220);--ink:light-dark(#2b1630,#f8eefa);--soft:light-dark(#6a5670,#c3b0c8);--line:light-dark(#e4dbe6,#46344c);--panel:light-dark(#f6f0f7,#2a1c2f);--sun:light-dark(#ffc53a,#e9a91c);--onsun:#2b1630;--plum:light-dark(#4b2154,#f0c8fa);--onplum:light-dark(#fff,#2b1630);--hot:light-dark(#c9341b,#ff8a70)}
+:root{color-scheme:light dark;
+/* Each light-dark() pair is the light color, then the dark one.
+   Page: background, text, quieter text, lines, box and button fill */
+--bg:light-dark(#fff,#17111a);--ink:light-dark(#2b1630,#f6eff8);--soft:light-dark(#6a5670,#c5b5ca);--line:light-dark(#e4dbe6,#58485f);--panel:light-dark(#f6f0f7,#30253a);--raise:light-dark(#fff,#4a3b55);
+/* Main action color and the text on it: plum by day, yellow by night. Then the warning color */
+--plum:light-dark(#4b2154,#ffc53a);--onplum:light-dark(#fff,#2b1630);--hot:light-dark(#c9341b,#ff8a70);--sun:light-dark(#ffc53a,#ffc53a);
+/* Header band: background, text, main button and its text, second button, empty track */
+--hero:light-dark(#ffc53a,#2a1f33);--onhero:light-dark(#2b1630,#f6eff8);--act:light-dark(#2b1630,#ffc53a);--onact:light-dark(#fff,#2b1630);--alt:light-dark(#fff6df,#4a3b55);--dim:light-dark(#2b163026,#ffffff26);
+/* Moving figure: near side, far side, front arm, scenery, weights */
+--f1:light-dark(#4b2154,#ffc53a);--f2:light-dark(#a06a35,#8d7a99);--f3:light-dark(#7b3d88,#ffdf94);--pr:light-dark(#8a5a10,#a08fab);--fb:light-dark(#2b1630,#f6eff8)}
+/* The choice made in Account wins over the phone's own setting */
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;padding-bottom:88px}
@@ -21,7 +35,7 @@ h1,h2,h3{font-family:Gabarito,Figtree,sans-serif;line-height:1.08;margin:0;font-
 button,input,select,textarea{font:inherit;color:inherit}
 button{min-height:44px;border:0;border-radius:12px;padding:10px 16px;background:var(--panel);font-weight:600;cursor:pointer}
 button.go{background:var(--plum);color:var(--onplum);width:100%;min-height:54px;font-size:18px}button.txt{background:none;color:var(--plum);padding-inline:8px;text-decoration:underline;text-underline-offset:3px}button[disabled]{opacity:.45}
-input,select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg)}textarea{min-height:92px;resize:vertical}
+input,select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg)}textarea{min-height:92px;resize:vertical}::placeholder{color:var(--soft);opacity:.85}
 :focus-visible{outline:3px solid var(--hot);outline-offset:2px}a{color:var(--plum)}label{font-weight:600;display:block;margin-bottom:5px}.soft{color:var(--soft)}.small{font-size:14px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -32,9 +46,9 @@ input,select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1.5px 
 /* ===== PAGE FRAME: status line, main column, hero ===== */
 #note{background:var(--plum);color:var(--onplum);padding:8px 16px;font-size:14px;text-align:center}#note:empty{display:none}
 main{max-width:760px;margin:auto}.pad{padding:0 16px}
-.hero{background:var(--sun);color:var(--onsun);padding:24px 16px 20px}.hero p{margin:6px 0 0}.hero .fig{height:min(38vh,300px)}.hero .row button:not(.txt){background:#fff6df;color:#2b1630}.hero .row button[aria-pressed=true]:not(.txt){background:#2b1630;color:#fff}.hero .go{background:#2b1630;color:#fff}.hero .txt{color:#2b1630}
-.fig{display:block;width:100%;--f1:#4b2154;--f2:#a06a35;--pr:#8a5a10}
-.hero .fig.low,#player .stage .fig.low{height:auto;max-height:290px;aspect-ratio:232/112}.clip{display:block;width:100%;max-height:44vh;aspect-ratio:16/9;object-fit:contain;background:#2b1630;border-radius:14px;margin-top:10px}.stage .txt{color:#2b1630}.stage p{margin:0 0 4px}
+.hero{background:var(--hero);color:var(--onhero);padding:24px 16px 20px}.hero p{margin:6px 0 0}.hero .fig{height:min(38vh,300px)}.hero .row button:not(.txt){background:var(--alt);color:var(--onhero)}.hero .row button[aria-pressed=true]:not(.txt),.hero .go{background:var(--act);color:var(--onact)}.hero .txt{color:var(--onhero)}
+.fig{display:block;width:100%}
+.hero .fig.low,#player .stage .fig.low{height:auto;max-height:290px;aspect-ratio:232/112}.clip{display:block;width:100%;max-height:44vh;aspect-ratio:16/9;object-fit:contain;background:#2b1630;border-radius:14px;margin-top:10px}.stage .txt{color:var(--onhero)}.stage p{margin:0 0 4px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 18px}.chips button{border:1.5px solid var(--line);background:var(--bg)}.chips button[aria-pressed=true]{background:var(--plum);color:var(--onplum);border-color:var(--plum)}
 .tile{position:relative;overflow:hidden;aspect-ratio:4/3;width:100%;max-width:440px;margin:10px auto 0;border-radius:14px;background:#fff}.tile video{position:absolute;width:200%;height:400%;max-width:none}
 .th{display:block;width:100%;height:100%;background-size:1200% 1200%;background-color:#fff}.word{display:grid;place-items:center;height:100%;font-size:13px;line-height:1.1;color:#2b1630;padding:4px;text-align:center}
@@ -42,11 +56,11 @@ main{max-width:760px;margin:auto}.pad{padding:0 16px}
 .key{list-style:none;padding:0;margin:12px 0}.key li{display:flex;gap:10px;align-items:baseline;margin:6px 0}.key i{flex:none;width:14px;height:14px;border-radius:4px;transform:translateY(2px)}
 .pickbar{position:sticky;top:0;z-index:1;background:var(--plum);color:var(--onplum);padding:8px 16px;display:flex;gap:12px;align-items:center}.pickbar button{background:var(--bg);color:var(--ink)}
 .edit{border-bottom:1px solid var(--line);padding:14px 0}.edit .two{margin-top:8px}.sec{border-bottom:1px solid var(--line)}.sechead{display:flex;gap:12px;align-items:center;width:100%;background:none;border-radius:0;padding:16px 0;text-align:start}.sechead b{display:block;font:700 20px/1.2 Gabarito,sans-serif}.sechead .soft{display:block;font-weight:400;font-size:15px;margin-top:2px}.sechead svg{flex:none;width:22px;height:22px;transition:transform .15s}.sechead[aria-expanded=true] svg{transform:rotate(180deg)}.secbody{padding-bottom:16px}.secbody h3{margin:18px 0 0}
-.gear{background:var(--panel);border-radius:14px;padding:0 14px;margin:0 0 10px}.gear .sechead b{font-size:18px}
-.gear .two{margin-bottom:10px}.lift{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:8px}.lift button{padding:0;font-size:22px}.lift input{text-align:center;font-weight:700;font-size:20px}.nut{padding:9px 0}.nut .row{justify-content:space-between;gap:8px;margin-bottom:5px}.track{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.track i{display:block;height:100%;background:var(--plum);border-radius:5px}.track i.over{background:var(--hot)}.hero .track{background:#2b163026;height:14px;border-radius:7px}.hero .track i{background:#2b1630;border-radius:7px}.pickfood{background:var(--panel);border-radius:14px;padding:16px;margin:12px 0}.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}.facts b{display:block;font:700 22px/1.1 Gabarito,sans-serif}.facts span{font-size:14px;color:var(--soft)}
+.gear{background:var(--panel);border-radius:14px;padding:0 14px;margin:0 0 10px}.gear .sechead b{font-size:18px}.gear button:not(.txt,.go,.sechead),.pickfood button:not(.txt,.go){background:var(--raise)}
+.gear .two{margin-bottom:10px}.lift{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:8px}.lift button{padding:0;font-size:22px}.lift input{text-align:center;font-weight:700;font-size:20px}.nut{padding:9px 0}.nut .row{justify-content:space-between;gap:8px;margin-bottom:5px}.track{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.track i{display:block;height:100%;background:var(--plum);border-radius:5px}.track i.over{background:var(--hot)}.hero .track{background:var(--dim);height:14px;border-radius:7px}.hero .track i{background:var(--act);border-radius:7px}.pickfood{background:var(--panel);border-radius:14px;padding:16px;margin:12px 0}.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}.facts b{display:block;font:700 22px/1.1 Gabarito,sans-serif}.facts span{font-size:14px;color:var(--soft)}
 .hist{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
 .list{list-style:none;margin:0;padding:0}.list li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
-.mini{flex:none;width:84px;height:66px;border-radius:12px;background:#ffc53a;padding:0;overflow:hidden}.mini .fig{height:100%}
+.mini{flex:none;width:84px;height:66px;border-radius:12px;background:var(--hero);padding:0;overflow:hidden}.mini .fig{height:100%}
 .warn{border:2px solid var(--hot);border-radius:14px;padding:14px 16px;margin:14px 0}.warn h3{color:var(--hot)}
 .check{display:flex;gap:12px;align-items:flex-start;font-weight:400;padding:8px 0}.check input{width:24px;min-height:24px;flex:none;margin:0;accent-color:var(--hot)}
 .big{font:700 40px/1 Gabarito,sans-serif}.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:20px 0;border-bottom:1px solid var(--line)}
@@ -56,11 +70,11 @@ main{max-width:760px;margin:auto}.pad{padding:0 16px}
 <div id="note" role="status"></div>
 <style>
 /* ===== TOP BAR: app name and account button ===== */
-#bar{background:var(--sun);color:var(--onsun)}#bar[hidden]{display:none}#bar div{max-width:760px;margin:auto;display:flex;justify-content:space-between;align-items:center;padding:8px 16px 0}#bar b{font:700 20px/1 Gabarito,sans-serif}
-#me{display:flex;align-items:center;gap:8px;background:#2b1630;color:#fff;border-radius:22px;padding:6px 14px 6px 8px}#me svg{width:26px;height:26px}
+#bar{background:var(--hero);color:var(--onhero)}#bar[hidden]{display:none}#bar div{max-width:760px;margin:auto;display:flex;justify-content:space-between;align-items:center;padding:8px 16px 0}#bar b{font:700 20px/1 Gabarito,sans-serif}
+#me{display:flex;align-items:center;gap:8px;background:light-dark(#2b1630,#4a3b55);color:#fff;border-radius:22px;padding:6px 14px 6px 8px}#me svg{width:26px;height:26px}
 main .hero{padding-top:14px}
 </style>
-<header id="bar" hidden><div><b>KeeferForge</b><span style="flex:1"></span><button id="gsync" data-act="gsync" hidden style="background:#fff6df;color:#2b1630;border-radius:22px;padding:6px 14px;margin-right:8px">Sync</button><button id="me" data-act="tab" data-v="Account" aria-label="Account and preferences"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5c1-4.2 4-6 7.5-6s6.500 1.800 7.500 6"/></svg><span id="mename">Account</span></button></div></header>
+<header id="bar" hidden><div><b>KeeferForge</b><span style="flex:1"></span><button id="gsync" data-act="gsync" hidden style="background:light-dark(#fff6df,#ffc53a);color:#2b1630;border-radius:22px;padding:6px 14px;margin-right:8px">Sync</button><button id="me" data-act="tab" data-v="Account" aria-label="Account and preferences"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5c1-4.2 4-6 7.5-6s6.500 1.800 7.500 6"/></svg><span id="mename">Account</span></button></div></header>
 <main id="view"><section class="hero"><h1>KeeferForge</h1><p>Opening your workouts…</p></section></main>
 
 <style>
@@ -73,9 +87,9 @@ nav div{max-width:760px;margin:auto;display:grid;grid-template-columns:repeat(5,
 <style>
 /* ===== WORKOUT PLAYER: covers the whole screen while exercising ===== */
 #player{position:fixed;inset:0;z-index:5;background:var(--bg);overflow:auto;display:flex;flex-direction:column}#player[hidden]{display:none}
-#player .stage{background:var(--sun);color:var(--onsun);padding:10px 16px}#player .stage .fig{height:min(34vh,290px)}#player .stage button{background:none}
+#player .stage{background:var(--hero);color:var(--onhero);padding:10px 16px}#player .stage .fig{height:min(34vh,290px)}#player .stage button{background:none}
 #player .body{padding:16px;max-width:760px;width:100%;margin:auto;flex:1}.clock{font:700 64px/1 Gabarito,sans-serif;margin:8px 0;font-variant-numeric:tabular-nums}
-.prog{height:6px;background:#0002;border-radius:3px}.prog i{display:block;height:100%;background:#2b1630;border-radius:3px}
+.prog{height:6px;background:var(--dim);border-radius:3px}.prog i{display:block;height:100%;background:var(--act);border-radius:3px}
 input[type=range]{padding:0;border:0;accent-color:var(--hot)}
 </style>
 <!-- ===== BARCODE SCANNER: camera window, opened from the Food tab ===== -->

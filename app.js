@@ -124,9 +124,9 @@ const body = (e, t) => {
   s += v.f ? `<path d="M${n[0]-14} ${n[1]+4}L${n[0]+14} ${n[1]+4}L${h[0]+8} ${h[1]}L${h[0]-8} ${h[1]}Z" fill="${near}" stroke="${near}" stroke-width="10" stroke-linejoin="round"/>`
            : `<path d="M${n}Q${m} ${h}" fill="none" stroke="${near}" stroke-width="18" stroke-linecap="round"/>`; // torso
   s += line([n, head], 8, near) + `<circle cx="${head[0]}" cy="${head[1]}" r="12" fill="${near}"/>`;             // neck and head
-  s += line(legs[0], 11, near) + line(arms[0], 9, v.f ? near : '#7b3d88');         // near limbs in front
+  s += line(legs[0], 11, near) + line(arms[0], 9, v.f ? near : 'var(--f3)');         // near limbs in front
   // Dumbbells: a short bar with thick ends in one or both hands
-  const bell = p => line([[p[0]-9,p[1]],[p[0]+9,p[1]]], 4, '#2b1630') + line([[p[0]-9,p[1]-4],[p[0]-9,p[1]+4]], 6, '#d33f22') + line([[p[0]+9,p[1]-4],[p[0]+9,p[1]+4]], 6, '#d33f22');
+  const bell = p => line([[p[0]-9,p[1]],[p[0]+9,p[1]]], 4, 'var(--fb)') + line([[p[0]-9,p[1]-4],[p[0]-9,p[1]+4]], 6, '#d33f22') + line([[p[0]+9,p[1]-4],[p[0]+9,p[1]+4]], 6, '#d33f22');
   if (v.db) s += bell(arms[0][2]) + bell(arms[1][2]);
   if (v.db1) s += bell(arms[0][2]);
   return s;
@@ -630,8 +630,18 @@ const goals = () => { // One set of boxes; pre is 'o' for training days (or ever
  <h2>Each day</h2><div id="nsum">${goalSum()}</div><button class="go" style="margin-top:20px" data-act="savegoals">Save</button><button class="txt" data-act="closegoals">Cancel</button>
  <details><summary style="padding:14px 0;font-weight:600;cursor:pointer">Where these numbers come from</summary><p class="small"><b>Food label values</b> are the <a href="https://www.fda.gov/food/nutrition-facts-label/daily-value-nutrition-and-supplement-facts-labels" target="_blank" rel="noopener">FDA Daily Values</a>.</p><p class="small"><b>Estimated calories</b> use the Mifflin-St Jeor equation times an activity level. Real needs can differ by a few hundred calories. Building muscle adds 10%. Gradual weight loss takes off up to 15%, no more than 500 calories, and never goes below what your body uses at rest.</p><p class="small"><b>Protein</b> is 1.2 to 1.6 g per kg of body weight, from the <a href="https://www.aafp.org/pubs/afp/issues/2026/0700/practice-guidelines-dietary-guidelines.html" target="_blank" rel="noopener">2025–2030 Dietary Guidelines</a>. <b>Fat</b> is set at 30% of calories and <b>carbs</b> fill the rest. <b>Fiber</b> is 14 g per 1,000 calories. <b>Saturated fat</b> stays under 10% of calories.</p></details></div>`; };
 /* ----- Meals: each person's own list, in the order of their day ----- */
-const MEALS = ['Breakfast','Lunch','Dinner','Snack'];
-const meals = () => prof()?.meals?.length ? prof().meals : MEALS;
+/* Light or dark, saved on this device only: 'light', 'dark', or '' to match the phone */
+const LOOK = 'keeferforge-look', LOOKS = {'':'Match my phone', light:'Light', dark:'Dark'};
+const look = () => { try { const t = localStorage.getItem(LOOK); return LOOKS[t] ? t : ''; } catch { return ''; } };
+const nightly = matchMedia('(prefers-color-scheme: dark)');
+// Switch the page's colors, and the strip around the clock at the top of the phone to match
+const wear = () => { const t = look(); if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  $('meta[name=theme-color]').content = (t ? t === 'dark' : nightly.matches) ? '#2a1f33' : '#ffc53a'; };
+nightly.addEventListener('change', () => wear());
+
+const MEALS = ['Breakfast','Lunch','Dinner','Snack','Workout'];
+// "Workout" joins lists saved before it existed; once someone saves their own list (mw), it's left exactly as they wrote it
+const meals = () => { const p = prof(), l = p?.meals; return !l?.length ? MEALS : p.mw || l.includes('Workout') ? l : [...l, 'Workout']; };
 // Best guess for a new entry: the meal just logged, or else one that suits the time of day
 const guess = () => { const last = all('f')[0], l = meals(), h = new Date().getHours(); if (last && Date.now() - last.at < 5400000 && l.includes(last.meal)) return last.meal;
   const want = h < 11 ? /breakfast/i : h < 14 ? /lunch/i : h < 17 ? /snack/i : h < 22 ? /dinner|supper/i : /evening|snack/i; return l.find(m => want.test(m)) || l[0]; };
@@ -660,6 +670,7 @@ const account = () => { const p = prof(), t = p.nut?.mode, td = p.tdays || [];
  ${accountRow('mygoals', 'Suggested food amounts', t === 'own' ? 'My own numbers' : t === 'me' ? 'Estimated for you' : 'Food label values')}
  ${sec('a-days', 'Usual training days', td.length ? td.slice().sort((a, b) => a - b).map(d => DAYS[d]).join(', ') : 'None picked', () => `<p>On these days, food amounts start on your training numbers. A logged workout always counts, whatever the day.</p><div class="chips">${DAYS.map((d, i) => chip('tday', i, d, td.includes(i))).join('')}</div>`)}
  ${sec('a-meals', 'Meal names', esc(meals().join(', ')), () => `<label for="mealtxt">One per line, in the order of your day</label><textarea id="mealtxt" style="min-height:220px">${esc(meals().join('\n'))}</textarea><button class="go" style="margin-top:12px" data-act="savemeals">Save meal names</button>`)}
+ ${sec('a-look', 'Light or dark', LOOKS[look()], () => `<div class="chips">${Object.entries(LOOKS).map(([k, l]) => chip('look', k, l, look() === k)).join('')}</div><p class="soft small">This applies to this phone only.</p>`)}
  ${sec('a-units', 'Units and body diagram', `${kgs() ? 'Kilograms' : 'Pounds'}, ${p.body === 'w' ? 'female' : 'male'} figure`, () => `<div class="chips">${chip('accunit', 'lb', 'Pounds', !kgs())}${chip('accunit', 'kg', 'Kilograms', kgs())}</div><div class="chips">${chip('accbody', 'm', 'Male figure', p.body !== 'w')}${chip('accbody', 'w', 'Female figure', p.body === 'w')}</div>`)}
  ${sec('a-people', 'Who’s exercising', esc([nameOf(''), ...people().map(q => q.name)].join(', ')), () => `<p>Each person gets their own plan, food log and progress on this device.</p><div class="chips">${chip('person', '', nameOf(''), !who)}${people().map(q => chip('person', q.id, q.name, who === q.id)).join('')}</div>
  <form data-form="person"><label for="pname">Add a person</label><input id="pname" required maxlength="40" autocomplete="off" placeholder="Name"><button>Add</button></form>${who ? `<button class="txt" data-act="delperson">Remove ${esc(nameOf(who))} and all their data</button>` : ''}`)}
@@ -805,7 +816,8 @@ const ACT = {
   aboutme: () => { nd = null; tab = 'Account'; accOpen = ['a-me']; }, mygoals: () => { tab = 'Food'; ACT.goals(); }, mesex: v => { mf.sex = v; },
   saveme: () => { const {name, ...me} = mf; mf = null; accOpen = accOpen.filter(k => k !== 'a-me'); if (who) { put(who, {...items[who], name:name?.trim() || items[who].name}); setProf({me}); } else setProf({me, name:name?.trim() || ''}); shown = ''; keepY(); return false; },
   tday: v => setProf({tdays:flip(prof().tdays || [], +v)}), accbody: v => setProf({body:v}),
-  savemeals: () => { const l = [...new Set($('#mealtxt').value.split('\n').map(x => x.trim().slice(0, 40)).filter(Boolean))].slice(0, 20); accOpen = accOpen.filter(k => k !== 'a-meals'); setProf({meals:l}); shown = ''; keepY(); return false; },
+  look: v => { try { if (v) localStorage.setItem(LOOK, v); else localStorage.removeItem(LOOK); } catch {} wear(); },
+  savemeals: () => { const l = [...new Set($('#mealtxt').value.split('\n').map(x => x.trim().slice(0, 40)).filter(Boolean))].slice(0, 20); accOpen = accOpen.filter(k => k !== 'a-meals'); setProf({meals:l, mw:1}); shown = ''; keepY(); return false; },
   // Changing units here also converts the equipment weights
   accunit: v => { if (v === (prof().unit || 'lb')) return; ACT.adjust(); draft.prev = prof().unitBack || null; ACT.unit(v); const {gear, unit, prev} = draft; draft = null; mf = null; setProf({gear, unit, unitBack:prev || null}); shown = ''; },   // unitBack lets a switch straight back restore the exact weights
   // Mark a day by hand; choosing what the app already worked out clears the mark
@@ -1098,7 +1110,7 @@ const findSheets = async () => { say('Looking for your sheets…');
 const badge = () => { const b = $('#gsync'); if (!b) return; const n = waiting(); b.hidden = !linked() || busy || (signedIn() && !n); b.textContent = n ? `Sync ${n}` : 'Sync'; };
 const gSum = () => !linked() ? 'Not connected' : waiting() ? `${waiting()} ${waiting() === 1 ? 'change' : 'changes'} waiting to sync` : g.at ? 'Synced ' + new Date(g.at).toLocaleString(undefined, {weekday:'short', hour:'numeric', minute:'2-digit'}) : 'Connected';
 const gBox = () => { const one = (kind, title, what) => `<div class="gear" style="padding:14px"><h3>${title}</h3>${g[kind] ? `<p style="margin-bottom:4px"><a href="https://docs.google.com/spreadsheets/d/${esc(g[kind].id)}/edit" target="_blank" rel="noopener">${esc(g[kind].name)}</a></p><button class="txt" style="margin-left:-8px" data-act="gunlink" data-v="${kind}">Stop using this sheet</button>`
-    : `<p class="soft">${what}</p><div class="row"><button style="background:#fff" data-act="gmake" data-v="${kind}">Make one for me</button><button style="background:#fff" data-act="gpick" data-v="${kind}">Choose one I have</button></div>`}</div>`;
+    : `<p class="soft">${what}</p><div class="row"><button data-act="gmake" data-v="${kind}">Make one for me</button><button data-act="gpick" data-v="${kind}">Choose one I have</button></div>`}</div>`;
   return `<p>Keep your food and workouts in your own Google Drive, so they’re safe if you lose this phone and show up on your other devices. KeeferForge can only open sheets it made or that you pick.</p>
   ${g.lost ? `<div class="warn"><h3>Sync paused</h3><p>Your sheet is missing ${g.lost} entries that are on this phone. Were they deleted on purpose?</p><div class="row"><button data-act="gtrust">Yes, remove them here</button><button data-act="grefill">No, put them back</button></div></div>` : ''}
   ${linked() || signedIn() ? one('food', 'Food', 'A food log, with room for your own food library.') + one('work', 'Workouts', 'Workouts, every weighted set, and your plan settings.') : ''}
@@ -1202,7 +1214,7 @@ try { const l = JSON.parse(sessionStorage.getItem(LEFT)); if (l && Date.now() - 
 hot?.snapshot?.(() => ({tab, draft, open, foodDay, edit, W, cw, pick, find, fq, food1, prod:prod?.load ? null : prod, own, nd, mf, accOpen, form:Object.fromEntries([...document.querySelectorAll('#view form input,#view form select,#wnote')].map(i => [i.id, i.value]))}));
 // Fetch a data file beside this page; null if it can't be reached
 const load = async f => { try { const a = await fetch(f); return a.ok ? await a.json() : null; } catch { return null; } };
-const boot = async d => { if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, prod = null, own = false, nd = null, mf = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
+const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, prod = null, own = false, nd = null, mf = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
   EX.forEach(adopt);
   const [core, written, drawing] = await Promise.all(['core.json', 'written.json', 'body.json'].map(load));
   (core || []).forEach(e => admit(e)); (written || []).forEach(e => admit(e, 1)); BODY = drawing; for (const id in RECHECK) if (X[id]) X[id].not = RECHECK[id]; indexAll();

@@ -6,13 +6,17 @@
 <title>Terms of service - KeeferForge</title>
 <meta name="theme-color" content="#ffc53a">
 <link rel="icon" href="icon-192.png">
+<!-- ===== LIGHT OR DARK: use the choice made in the app ===== -->
+<script>
+try { const t = localStorage.getItem('keeferforge-look'); if (t === 'light' || t === 'dark') document.documentElement.style.colorScheme = t; } catch {}
+</script>
 <!-- ===== STYLES: same colors as the app, following the device's light or dark setting ===== -->
 <style>
 /* Each light-dark() pair is the light color, then the dark one */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#1c1220);--ink:light-dark(#2b1630,#f8eefa);--soft:light-dark(#6a5670,#c3b0c8);--link:light-dark(#4b2154,#ffc53a)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17111a);--ink:light-dark(#2b1630,#f8eefa);--soft:light-dark(#6a5670,#c3b0c8);--link:light-dark(#4b2154,#ffc53a)}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,sans-serif}
 /* Yellow title band; the text below keeps a comfortable reading width */
-header{background:light-dark(#ffc53a,#e9a91c);color:#2b1630}
+header{background:light-dark(#ffc53a,#2a1f33);color:light-dark(#2b1630,#f6eff8)}
 header div,main{max-width:680px;margin:auto;padding:20px}
 header a{color:inherit}h1{font-size:32px;line-height:1.15;margin:12px 0 4px}h2{font-size:21px;margin:32px 0 8px}
 header p{margin:0}main a{color:var(--link)}li{margin:6px 0}
