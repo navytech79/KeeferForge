@@ -442,7 +442,7 @@ const setup = () => { const d = draft, own = who || people().length ? ' for ' + 
  // Which sections this view shows; first-time setup shows them all
  const views = {plan:['goal','lvl','time','skip'], why:['why','safe']}, on = k => !d.view || views[d.view].includes(k), part = (k, ...a) => on(k) ? sec(k, ...a) : '';
  return `<section class="hero"><h1>${d.view === 'why' ? 'Pain and doctor’s advice' : prof() ? 'Adjust plan' : 'Set up a plan'}${own}</h1><p>${prof() ? '' : 'KeeferForge builds workouts around your goals and equipment, and tracks your exercise and food. '}Tap a section to open or close it.</p></section><div class="pad">
- ${GOOGLE.client && !d.view && !prof() && !who ? `<div style="padding-top:14px">${sec('a-google', 'Save to Google', linked() || signedIn() ? gSum() : 'Used KeeferForge before? Sign in to get your plan back', gBox)}</div>` : ''}
+ ${GOOGLE.client && !d.view && !prof() && !who && !trip ? `<div style="padding-top:14px">${sec('a-google', 'Save to Google', linked() || signedIn() ? gSum() : 'Used KeeferForge before? Sign in to get your plan back', gBox)}</div>` : ''}
  ${d.view ? '' : `<button class="txt" style="margin:8px 0 0 -8px" data-act="secall">${SECS.every(isOpen) ? 'Close all' : 'Open all'}</button>`}
  ${part('why', 'Pain or doctor’s advice', whySum(d), () => `<label for="say">What’s bothering you? (optional)</label><textarea id="say" data-in="say" placeholder="My doctor says my posture is what’s bothering my back">${esc(d.text)}</textarea>${d.text ? '' : '<button class="txt" data-act="example">Use that example</button>'}<h3>I’ll plan around</h3><p class="soft">Picked from your words. Tap to change.</p><div class="chips" id="areas">${areaChips()}</div>`)}
  ${part('goal', 'Main goal', FOCUS[d.focus], () => `<div class="chips" id="goals">${goalChips()}</div>`)}
@@ -480,6 +480,7 @@ const today = () => { const p = prof(), ms = build(p, nextNo()), done = all('w')
  const lead = ms.find(m => X[m.id].load) || ms.find(m => X[m.id].type === 'str') || ms[0];
  return `<section class="hero">${people().length ? `<p style="margin:0 0 6px">For ${esc(nameOf(who))}</p>` : ''}<h1>${done ? 'Done for today' : FOCUS[p.focus]}</h1><p>${ms.length ? `${ms.length} moves, about ${minutes(ms)} minutes${ms.some(m => X[m.id].load) ? `, ${ms.filter(m => X[m.id].load).length} with weights` : ''}` : 'No moves fit these settings'}. ${wk} of ${p.days} sessions this week.</p>${lead ? (X[lead.id].g != null ? anim(X[lead.id]) : demo(lead.id)) : ''}
  <button class="go" style="margin-top:12px" data-act="startplan" ${ms.length ? '' : 'disabled'}>${done ? 'Do the next one' : 'Start workout'}</button></section><div class="pad">
+ ${gdCard()}
  ${up[0] ? `<div class="warn"><h3>Taking it easier</h3><p>Your pain went up last time, so this session is shorter and uses only gentle moves.${up[1] ? ' That’s two sessions in a row. Pause and check with your doctor or a physical therapist before carrying on.' : ''}</p></div>` : ''}
  ${p.lvl > 1 && ['posture','strength'].includes(p.focus) && !hasLoad(p) ? `<div class="warn" style="border-color:var(--line)"><h3 style="color:inherit">Want weights in this plan?</h3><p>${LEVELS[p.lvl][0]} plans use weights, but none are on your equipment list yet, so these are mostly bodyweight.</p><button data-act="mygear">Add my equipment</button></div>` : ''}
  ${tonalSwitch(p)}<h2>In this session</h2><ul class="list">${ms.map(moveRow).join('')}</ul>
@@ -703,9 +704,9 @@ const unpack = text => { try { const code = String(text).match(/#meal=([\w-]+)/)
     const [rec, name, servings, grams, meal, L] = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
     return clean({x:{k:'m', type:rec ? 'recipe' : 'meal', name, servings, grams, meal, items:L.map(([name, q, u, ...v]) => ({name, q, u, ...Object.fromEntries(NUT.map(([k], i) => [k, v[i]]))}))}}).x || null; } catch { return null; } };     // same checks as a backup file
 // A shared link opened this page: show what's in it, and tidy the address
-const fromLink = () => { if (!/^#meal=/.test(location.hash)) return; const got = unpack(location.hash); history.replaceState(null, '', location.pathname);
+const fromLink = () => { if (!/^#meal=/.test(location.hash)) return; const got = unpack(location.hash); history.replaceState(null, '', location.pathname); if (prof()) gd = null;
   if (!got) return note('That shared link looks incomplete. Ask for it again.'); const {k, at, ...m} = got; openMk({...m, got:true}); render();
-  if (!prof()) note('Someone shared a recipe with you. If KeeferForge is already on your Home Screen, copy the link and use Food, then “Add from a link” there. If you’re new, set up your plan first and the recipe will be waiting under Food.'); };
+  if (!prof()) note('Someone shared a recipe with you. If KeeferForge is already on your Home Screen, copy the link and use Food, then “Add from a link” there. If you’re new, follow the guide and the recipe will be waiting under Food.'); };
 
 // ----- Suggested amounts: where they come from, and the details behind an estimate -----
 const goalSum = () => nd.two && nd.mode ? `<h3>Training days</h3>${goalList(false)}<h3 style="margin-top:20px">Rest days</h3>${goalList(true)}` : goalList(false);
@@ -755,6 +756,7 @@ const meForm = () => { mf = mf || {...bodyInfo(), name:nameOf(who) === 'Me' ? ''
   <h3 style="margin-top:0">From a body scan (optional)</h3><div class="two" style="margin:10px 0">${box('ffm', `Fat-free mass (${u})`, showW(mf.ffm), 500)}${box('bmr', 'Resting calories (BMR)', mf.bmr, 4000)}</div><p class="soft small">If you add a measured BMR, food estimates use it in place of the formula.</p><button class="go" data-act="saveme">Save my details</button>`; };
 const account = () => { const p = prof(), t = p.nut?.mode, td = p.tdays || [];
  return `<section class="hero"><h1>${esc(nameOf(who) === 'Me' ? 'Your account' : nameOf(who))}</h1><p>Your details and preferences, all in one place.</p></section><div class="pad">
+ ${accountRow('guide', 'Getting started guide', gdSum())}
  ${sec('a-me', 'About you', esc(meSum(bodyInfo())), meForm)}
  ${GOOGLE.client ? sec('a-google', 'Google Sheets', gSum(), gBox) : ''}
  ${accountRow('mywhy', 'Pain and doctor’s advice', whySum(p))}
@@ -782,18 +784,68 @@ const progress = () => { const w = all('w'), wk = monday(dayOf());
 
 /* Draw the current tab. Values typed but not submitted are carried across. */
 let shown = '';
+/* =====================================================================
+   SECTION 6C - GETTING STARTED GUIDE
+   A checklist that opens for new people and stays in Account. Steps tick
+   themselves off by looking at what's really been done on this phone.
+     gd   = page showing: null (closed), 0 (the checklist), 1 and up (a step)
+     trip = the step someone left to go and do something, so they can come back
+   ===================================================================== */
+let gd = null, trip = null, install = null;              // install = Android's own "add to Home Screen" prompt, if it offers one
+let gm = {}; const GDKEY = 'keeferforge-guide';          // small marks kept on this phone: home (step done), tips (read), hide (card dismissed)
+try { gm = JSON.parse(localStorage.getItem(GDKEY)) || {}; } catch {}
+const keepGm = o => { gm = {...gm, ...o}; try { localStorage.setItem(GDKEY, JSON.stringify(gm)); } catch {} };
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1), isDroid = /Android/.test(navigator.userAgent);      // newer iPads call themselves Macs
+const onHome = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;                        // opened from the Home Screen icon
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; if (gd === 1) keepY(); });
+addEventListener('appinstalled', () => { install = null; keepGm({home:1}); if (gd != null) keepY(); });
+const ol = l => `<ol class="how">${l.filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ol>`, go = (v, label, main) => `<button class="${main ? 'go' : ''}" data-act="gdgo" data-v="${v}">${label}</button>`;
+
+/* Each step: its title, a one-line reason, whether it's done, and the directions */
+const APPLE = () => ol(['Make sure you’re in <b>Safari</b>. If you opened this from a message or another app, open the same link in Safari first.', 'Tap the <b>Share</b> button, the square with an arrow pointing up. If you don’t see it, tap <b>⋯</b> first.', 'Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.', '<b>Close Safari and open KeeferForge from its new icon.</b> Carry on with this guide there.']) + '<p class="soft">The icon can keep its own separate records, so set everything up there rather than in Safari.</p>';
+const DROID = () => (install ? '<button class="go" data-act="gdinstall">Add to Home Screen</button><p class="soft" style="margin-top:12px">Or do it yourself:</p>' : '') + ol(['Make sure you’re in <b>Chrome</b>. If you opened this from a message or another app, open the same link in Chrome first.', 'Tap <b>⋮</b> at the top right.', 'Tap <b>Add to Home screen</b>, then <b>Install</b> if it’s offered.', 'From now on, open KeeferForge from its new icon.']);
+const STEPS = [
+ {t:'Put it on your Home Screen', why:'Opens like any other app', done:() => onHome() || !!gm.home, body:() => onHome() ? '<p>You’re using it from your Home Screen, so this one’s done.</p>'
+   : (isApple ? APPLE() : isDroid ? DROID() : `<h3>iPhone</h3>${APPLE()}<h3>Android</h3>${DROID()}<p class="soft">On a computer, a bookmark works fine.</p>`) + (gm.home ? '' : `<button data-act="gdhome">${isApple ? 'Use it in Safari instead' : 'I’ve done this'}</button>`)},
+ {t:'Connect Google', why:'Keeps your records safe in your own Google Drive', done:() => !!(g.food && g.work), body:() => `${ol(['Tap <b>Sign in with Google</b> below and choose your own account.', 'Google may show a web address instead of the name KeeferForge. That’s expected. If there’s a box about Google Drive files, tick it.', 'Used KeeferForge before? Your sheets should be found and your plan brought back.', 'New here? Tap <b>Make one for me</b> under <b>Food</b>, wait for it to finish, then do the same under <b>Workouts</b>.'])}
+   <p class="soft">Only pick <b>Choose one I have</b> if you already keep a food log with a tab called Daily Log. Most people should make new ones.</p><div style="margin:18px 0">${gBox(true)}</div>
+   <details><summary>If something goes wrong</summary><ul class="how"><li><b>Nothing opens:</b> your browser may be blocking the pop-up. Allow pop-ups for this site and tap again.</li><li><b>Google says access is blocked:</b> you may be inside another app’s browser. Open the link in Safari or Chrome.</li><li><b>Google says it hasn’t checked this app:</b> continue only if you trust the person who sent you here. The option may be under Advanced.</li><li><b>Your sheets are missing:</b> check that you chose the same Google account as before.</li></ul></details>
+   <p class="soft">KeeferForge can only open sheets it made or that you pick.${g.food && g.work ? '' : ' You can skip this and connect later, but until then your records are only on this phone.'}</p>`},
+ {t:'Build your workout plan', why:'Fits your goals, equipment and any sore spots', done:() => !!prof(), body:() => prof() ? `<p>Your plan is <b>${FOCUS[prof().focus]}</b>, ${prof().days} days a week, ${prof().mins} minutes each.</p>${go('plan', 'Change my plan')}`
+   : `${ol(['<b>Pain or doctor’s advice:</b> type what’s bothering you, or skip it.', '<b>Main goal:</b> pick what matters most right now.', '<b>Level:</b> choose Gentle if you’re new or getting back into it. You can move up any time.', '<b>Equipment:</b> tick what you have, and enter your lightest and heaviest weights so it only suggests ones you own. No equipment is fine.', '<b>Safety check:</b> read the list and tick anything that applies.', 'Tap <b>Build my plan</b> at the bottom.'])}${go('plan', 'Build my plan', 1)}`},
+ {t:'Set your food amounts', why:'Daily calories and protein that fit you', opt:1, done:() => !!prof()?.nut?.mode, need:1, body:() => `<p>Until you do this, the app uses the standard amounts from food labels.</p>${ol(['Open <b>About you</b> and enter your age, height, weight and sex.', 'Open <b>Suggested amounts</b> and choose whether to have them estimated or to enter your own numbers.', 'Tap <b>Save</b>. You can change them any time in Account.'])}<div class="row">${go('me', 'About you')}${go('goals', 'Suggested amounts')}</div><p class="soft" style="margin-top:14px">If a doctor or dietitian has given you amounts, use theirs.</p>`},
+ {t:'Log your first food', why:'Search, scan or type it in', need:1, done:() => all('f').length > 0, body:() => `${ol(['Open the <b>Food</b> tab.', '<b>Scan barcode</b> for anything in a package. Allow the camera when asked, and check the numbers against the label.', '<b>Search</b> for everything else, such as “banana”. Pick the serving and how many.', 'Tap <b>Add to today</b>.'])}${go('food', 'Open Food', 1)}<h3 style="margin-top:24px">Save time later</h3><ul class="how"><li><b>Same breakfast every day?</b> Log it once, then tap <b>Save as a meal</b>. Next time it’s one tap.</li><li><b>Cooked a big batch?</b> Tap <b>Make a recipe</b>, add what went in, and log it by the serving.</li></ul>`},
+ {t:'Do your first workout', why:'Clips, timers and weights along the way', need:1, done:() => all('w').length > 0, body:() => `${ol(['Open <b>Today</b> and tap <b>Start workout</b>.', 'Rate your pain from 0 to 10, then tap <b>Begin</b>.', 'Watch the clip and follow the steps. For weights, enter how much you lifted and how many reps you did.', 'Tap <b>Done</b> after each set. The rest timer starts by itself.', 'If a move hurts, tap <b>This hurts</b> to drop it.', 'At the end, rate your pain again and tap <b>Save workout</b>.'])}${go('workout', 'Open today’s workout', 1)}<p class="soft" style="margin-top:14px">Stop if you get sharp or worsening pain, chest pain, dizziness or trouble breathing, and get medical help if you need it.</p>`},
+ {t:'Everyday tips', why:'Syncing, fixing mistakes and getting help', done:() => !!gm.tips, body:() => `<ul class="how"><li><b>If you see a Sync button at the top,</b> tap it. Google’s sign-in lasts about an hour, so you’ll sometimes need to sign in again.</li><li><b>No signal?</b> Keep logging. Changes wait on your phone until you sync.</li><li><b>Made a mistake?</b> Tap <b>Edit</b> or <b>Delete</b> beside the entry, or fix it in your sheet.</li><li><b>In your sheets,</b> leave the KeeferForge ID column alone. It’s how the app matches each row.</li><li><b>Updates</b> arrive by themselves. If something looks out of date, close the app fully and open it again.</li><li><b>Light or dark,</b> meal names, equipment and this guide are all under <b>Account</b>.</li><li><b>Stuck?</b> Email <a href="mailto:KeeferForge@gmail.com">KeeferForge@gmail.com</a>.</li></ul>`}];
+const gdDone = () => STEPS.filter(s => s.done()).length, gdNext = () => STEPS.findIndex(s => !s.done()) + 1;                        // the first unfinished step, or 0
+const gdSum = () => gdDone() === STEPS.length ? 'All done. Open it any time' : `${gdDone()} of ${STEPS.length} steps done`;
+
+const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
+const guide = () => { const next = gdNext(), n = STEPS.length;
+  if (!gd) return `<section class="hero"><h1>${prof() ? 'Getting started' : 'Welcome to KeeferForge'}</h1><p>${prof() ? gdSum() + '.' : 'Workouts built around your goals and equipment, and an easy way to track what you eat. This guide sets everything up, one step at a time.'}</p>
+   ${next ? `<button class="go" style="margin-top:12px" data-act="gdstep" data-v="${next}">${gdDone() ? 'Continue' : 'Start'}</button>` : ''}</section><div class="pad"><ol class="steps">${STEPS.map((s, i) => `<li><button type="button" class="sechead" data-act="gdstep" data-v="${i + 1}"><i class="${s.done() ? 'ok' : ''}">${s.done() ? TICK : i + 1}</i><span class="grow"><b>${s.t}</b><span class="soft">${s.done() ? 'Done' : s.why + (s.opt ? ' (optional)' : '')}</span></span></button></li>`).join('')}</ol>
+   ${prof() ? '<button class="txt" style="margin-left:-8px" data-act="gdclose">Close the guide</button>' : `<p class="soft" style="margin-top:18px">Used KeeferForge on another phone? Start with <b>Connect Google</b> to bring your plan back.</p><button class="txt" style="margin-left:-8px" data-act="gdskip">Skip the guide and just build a plan</button><p class="small soft" style="margin-top:20px"><a href="privacy.html">Privacy policy</a> &nbsp; <a href="terms.html">Terms of service</a></p>`}</div>`;
+  const s = STEPS[gd - 1], ok = s.done(), wait = s.need && !prof();                       // some steps only make sense once there's a plan
+  return `<section class="hero"><p style="margin:0 0 8px">Step ${gd} of ${n}</p><div class="track"><i style="width:${gd / n * 100}%"></i></div><h1 style="margin-top:14px">${s.t}</h1><p>${s.why}.</p></section><div class="pad" style="padding-top:18px">
+   ${ok && gd !== n ? `<p class="okay">${TICK}<span>Done</span></p>` : ''}${wait ? `<p>You’ll need a workout plan first.</p><button class="go" data-act="gdstep" data-v="3">Go to that step</button>` : s.body()}
+   <div class="row gdnav"><button data-act="gdstep" data-v="${gd - 1}">Back</button><button data-act="gdstep" data-v="${gd === n ? 0 : gd + 1}">${gd === n ? 'Finish' : ok ? 'Next' : 'Skip for now'}</button></div></div>`; };
+// While someone is off doing a step, this strip takes them back
+const tripBar = () => trip ? `<div class="trip"><button data-act="gdback">Back to the guide</button><button data-act="gdend" aria-label="Close the guide">Close</button></div>` : '';
+// A nudge on Today for anyone whose Google sheets aren't connected yet
+const gdCard = () => who || gm.hide || !GOOGLE.client || (g.food && g.work) ? '' : `<div class="gear" style="padding:16px;margin-top:18px"><h3>Finish setting up</h3><p>Google isn’t ${linked() ? 'fully ' : ''}connected yet, so ${linked() ? 'some of ' : ''}your records are only on this phone.</p><div class="row"><button data-act="gdstep" data-v="2">Show me how</button><button class="txt" data-act="gdhide">Not now</button></div></div>`;
+
 const render = () => {
   if (!ready) return;
   if (!prof() && !draft) draft = {...blank, areas:[], eq:[], skip:[], flags:[], openS:['a-google','why','goal','lvl','gear','safe'], fresh:1};       // first visit: start setup
-  const key = draft ? 'setup' + who + (draft.view || '') : tab + (mk ? 'mk' + (mk.id || '') + mk.type + mk.items.length : '') + (ea?.id || '') + (open || '') + foodDay + (edit || '') + (food1?.id || '') + own + !!nd + (nd?.mode || '') + (cw ? 'cw' : '') + pick + who, same = key === shown, typed = {}, focus = document.activeElement?.id;
+  const key = gd != null ? 'guide' + gd + (gd ? '' : gdDone()) : draft ? 'setup' + who + (draft.view || '') : tab + (mk ? 'mk' + (mk.id || '') + mk.type + mk.items.length : '') + (ea?.id || '') + (open || '') + foodDay + (edit || '') + (food1?.id || '') + own + !!nd + (nd?.mode || '') + (cw ? 'cw' : '') + pick + who, same = key === shown, typed = {}, focus = document.activeElement?.id;
   if (same) document.querySelectorAll('#view input[id],#view textarea[id],#view select[id]').forEach(i => { typed[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
-  $('#view').innerHTML = draft ? setup() : {Today:today, Plan:plan, Moves:moves, Food:food, Progress:progress, Account:account}[tab]();
+  $('#view').innerHTML = gd != null ? guide() : tripBar() + (draft ? setup() : {Today:today, Plan:plan, Moves:moves, Food:food, Progress:progress, Account:account}[tab]());
   if (same) { for (const id in typed) { const i = document.getElementById(id); if (i) i.type === 'checkbox' ? i.checked = typed[id] : i.type !== 'file' && (i.value = typed[id]); } if (focus) document.getElementById(focus)?.focus({preventScroll:true}); }
   else scrollTo(0, 0);
   shown = key;
-  $('#tabs').parentElement.style.display = draft && !prof() ? 'none' : '';  // hide tabs until there is a plan
+  $('#tabs').parentElement.style.display = (draft || gd != null) && !prof() ? 'none' : '';  // hide tabs until there is a plan
   badge(); $('#bar').hidden = !prof(); $('#mename').textContent = nameOf(who) === 'Me' ? 'Account' : nameOf(who); $('#me').toggleAttribute('aria-current', tab === 'Account');
-  $('#tabs').innerHTML = TABS.map(t => `<button data-act="tab" data-v="${t}" ${!draft && t === tab ? 'aria-current="page"' : ''}>${t}</button>`).join('');
+  $('#tabs').innerHTML = TABS.map(t => `<button data-act="tab" data-v="${t}" ${!draft && gd == null && t === tab ? 'aria-current="page"' : ''}>${t}</button>`).join('');
 };
 
 /* =====================================================================
@@ -857,7 +909,12 @@ const keepY = () => { const y = scrollY; render(); scrollTo(0, y); };           
 const swapMoves = (i, j) => { [cw.moves[i], cw.moves[j]] = [cw.moves[j], cw.moves[i]]; shown = ''; keepY(); return false; };
 const gearSet = (k, f, v) => { draft.gear = draft.gear || {}; draft.gear[k] = {...draft.gear[k], [f]:v}; };          // record one equipment detail
 const ACT = {
-  tab: v => { tab = v; open = null; edit = null; food1 = null; own = false; nd = null; mf = null; pick = false; draft = prof() ? null : draft; }, open: v => { backTab = tab; backY = scrollY; tab = 'Moves'; open = v; draft = null; }, close: () => { open = null; const y = backY; tab = backTab; if (cw && !pick) tab = 'Plan'; render(); scrollTo(0, y); return false; },
+  // Getting started guide
+  guide: () => { gd = 0; trip = null; }, gdstep: v => { const n = +v; if (gd === STEPS.length && !n) keepGm({tips:1}); gd = n; trip = null; }, gdclose: () => { gd = null; }, gdskip: () => { gd = null; }, gdend: () => { trip = null; keepY(); return false; }, gdhide: () => { keepGm({hide:1}); },
+  gdhome: () => { keepGm({home:1}); gd = 2; }, gdinstall: () => { const p = install; install = null; p?.prompt(); p?.userChoice.then(c => { if (c.outcome === 'accepted') keepGm({home:1}); keepY(); }); return false; },
+  gdback: () => { gd = trip; trip = null; nd = null; if (prof()) draft = null; },
+  gdgo: v => { trip = gd; gd = null; ({plan:() => { if (prof()) ACT.adjust(); }, me:() => ACT.aboutme(), goals:() => ACT.mygoals(), food:() => { ACT.tab('Food'); }, workout:() => { ACT.tab('Today'); }})[v](); },
+  tab: v => { gd = null; tab = v; open = null; edit = null; food1 = null; own = false; nd = null; mf = null; pick = false; draft = prof() ? null : draft; }, open: v => { backTab = tab; backY = scrollY; tab = 'Moves'; open = v; draft = null; }, close: () => { open = null; const y = backY; tab = backTab; if (cw && !pick) tab = 'Plan'; render(); scrollTo(0, y); return false; },
   more: () => { lim += 30; $('#res').innerHTML = results(); return false; },
   // Building your own workout
   newcw: () => { cw = {name:'', moves:[]}; }, dropcw: () => { cw = null; }, editcw: v => { cw = {id:v, name:items[v].name, moves:known(items[v].moves).map(m => ({...m}))}; }, copystart: v => { cw = {name:v, moves:starter(preset(v))}; },
@@ -882,7 +939,7 @@ const ACT = {
     draft.unit = v; shown = ''; keepY(); return false; },
   benchkind: v => { gearSet('bench', 'kind', v); }, model: v => { gearSet('tonal', 'model', v); }, only: v => setProf({only:v}), body: v => { draft.body = v; },
   area: v => { draft.areas = flip(draft.areas, v); }, focus: v => { draft.focus = v; draft.chose = 1; }, mins: v => { draft.mins = +v; }, days: v => { draft.days = +v; }, lvl: v => { draft.lvl = +v; }, eq: v => { draft.eq = flip(draft.eq, v); const k = 'g-' + v; draft.openS = (draft.openS || []).filter(x => x !== k); if (draft.eq.includes(v)) draft.openS.push(k); }, unhide: v => { draft.skip = flip(draft.skip, v); },
-  saveplan: () => { if (draft.flags.length) return; const {flags, chose, prev, view, openS, fresh, ...p} = draft; save(mine('profile'), p); draft = null; if (!view || view === 'plan') tab = 'Today'; },
+  saveplan: () => { if (draft.flags.length) return; const {flags, chose, prev, view, openS, fresh, ...p} = draft; save(mine('profile'), p); draft = null; if (!view || view === 'plan') tab = 'Today'; if (trip) { gd = trip; trip = null; } },          // back to the guide if that's where they came from
   mygear: () => { ACT.adjust(); draft.view = 'gear'; draft.openS = []; }, mywhy: () => { ACT.adjust(); draft.view = 'why'; draft.openS = ['why','safe']; },
   // Open or close setup sections
   sec: v => { if (draft) draft.openS = flip(draft.openS || [], v); else accOpen = flip(accOpen, v); keepY(); return false; }, secall: () => { const every = SECS.every(isOpen); draft.openS = every ? [] : [...new Set([...(draft.openS || []), ...SECS])]; keepY(); return false; },
@@ -933,7 +990,7 @@ const ACT = {
   daykind: v => { const id = mine('t-' + foodDay), had = items[id]; if (had) put(id, null); if (dayKind(foodDay).v !== v) save(id, {k:'t', day:foodDay, v, at:Date.now()}); },
   // Suggested amounts screen
   goals: () => { nd = JSON.parse(JSON.stringify(prof().nut || {})); }, closegoals: () => { nd = null; }, nmode: v => { nd.mode = v; }, nset: v => { const [k, x] = v.split(':'); nd[k] = x; },
-  savegoals: () => { for (const x of [nd.own, nd.rest]) if (x && +x.cal < 1200) x.cal = ''; setProf({nut:nd}); nd = null; },
+  savegoals: () => { for (const x of [nd.own, nd.rest]) if (x && +x.cal < 1200) x.cal = ''; setProf({nut:nd}); nd = null; if (trip) { gd = trip; trip = null; } },
   // Deleting asks for a second tap, so a slip can't lose a record
   del: (v, b) => { if (b.dataset.sure) { put(v, null); if (edit === v) edit = null; } else { b.dataset.sure = 1; b.textContent = 'Tap to confirm'; return false; } },
   download: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(items, null, 1)], {type:'application/json'})); a.download = `keeferforge-backup-${dayOf()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); return false; },
@@ -1265,9 +1322,10 @@ const findSheets = async () => { say('Looking for your sheets…');
 // The Sync button in the top bar shows only when a tap is needed
 const badge = () => { const b = $('#gsync'); if (!b) return; const n = waiting(); b.hidden = !linked() || busy || (signedIn() && !n); b.textContent = n ? `Sync ${n}` : 'Sync'; };
 const gSum = () => !linked() ? 'Not connected' : waiting() ? `${waiting()} ${waiting() === 1 ? 'change' : 'changes'} waiting to sync` : g.at ? 'Synced ' + new Date(g.at).toLocaleString(undefined, {weekday:'short', hour:'numeric', minute:'2-digit'}) : 'Connected';
-const gBox = () => { const one = (kind, title, what) => `<div class="gear" style="padding:14px"><h3>${title}</h3>${g[kind] ? `<p style="margin-bottom:4px"><a href="https://docs.google.com/spreadsheets/d/${esc(g[kind].id)}/edit" target="_blank" rel="noopener">${esc(g[kind].name)}</a></p><button class="txt" style="margin-left:-8px" data-act="gunlink" data-v="${kind}">Stop using this sheet</button>`
+const gBox = brief => {                                                                     // brief: leave out the introduction, for the guide
+   const one = (kind, title, what) => `<div class="gear" style="padding:14px"><h3>${title}</h3>${g[kind] ? `<p style="margin-bottom:4px"><a href="https://docs.google.com/spreadsheets/d/${esc(g[kind].id)}/edit" target="_blank" rel="noopener">${esc(g[kind].name)}</a></p><button class="txt" style="margin-left:-8px" data-act="gunlink" data-v="${kind}">Stop using this sheet</button>`
     : `<p class="soft">${what}</p><div class="row"><button data-act="gmake" data-v="${kind}">Make one for me</button><button data-act="gpick" data-v="${kind}">Choose one I have</button></div>`}</div>`;
-  return `<p>Keep your food and workouts in your own Google Drive, so they’re safe if you lose this phone and show up on your other devices. KeeferForge can only open sheets it made or that you pick.</p>
+  return `${brief ? '' : '<p>Keep your food and workouts in your own Google Drive, so they’re safe if you lose this phone and show up on your other devices. KeeferForge can only open sheets it made or that you pick.</p>'}
   ${g.lost ? `<div class="warn"><h3>Sync paused</h3><p>Your sheet is missing ${g.lost} entries that are on this phone. Were they deleted on purpose?</p><div class="row"><button data-act="gtrust">Yes, remove them here</button><button data-act="grefill">No, put them back</button></div></div>` : ''}
   ${linked() || signedIn() ? one('food', 'Food', 'A food log, with room for your own food library.') + one('work', 'Workouts', 'Workouts, every weighted set, and your plan settings.') : ''}
   <div class="row">${signedIn() ? (linked() ? '<button data-act="gnow">Sync now</button>' : '') : `<button class="go" data-act="gsign">${linked() ? 'Sign in and sync' : 'Sign in with Google'}</button>`}${linked() || signedIn() ? '<button class="txt" data-act="gout">Disconnect Google</button>' : ''}</div>
@@ -1367,10 +1425,10 @@ const saveProd = val => { const old = items[mine('b-' + prod.code)]; save(mine('
 const LEFT = 'keeferforge-left';
 const hot = { snapshot: f => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') try { sessionStorage.setItem(LEFT, JSON.stringify({at:Date.now(), today:dayOf(), d:f()})); } catch {} }) };
 try { const l = JSON.parse(sessionStorage.getItem(LEFT)); if (l && Date.now() - l.at < 216e5) { hot.data = l.d; if (l.today !== dayOf()) hot.data.foodDay = dayOf(); } } catch {}
-hot?.snapshot?.(() => ({tab, draft, open, foodDay, edit, W, cw, pick, find, fq, food1, prod:prod?.load ? null : prod, own, nd, mf, mk, accOpen, form:Object.fromEntries([...document.querySelectorAll('#view form input,#view form select,#wnote')].map(i => [i.id, i.value]))}));
+hot?.snapshot?.(() => ({tab, draft, open, foodDay, edit, W, cw, pick, find, fq, food1, prod:prod?.load ? null : prod, own, nd, mf, mk, gd, trip, accOpen, form:Object.fromEntries([...document.querySelectorAll('#view form input,#view form select,#wnote')].map(i => [i.id, i.value]))}));
 // Fetch a data file beside this page; null if it can't be reached
 const load = async f => { try { const a = await fetch(f); return a.ok ? await a.json() : null; } catch { return null; } };
-const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, prod = null, own = false, nd = null, mf = null, mk = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
+const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, prod = null, own = false, nd = null, mf = null, mk = null, gd = null, trip = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
   EX.forEach(adopt);
   const [core, written, drawing] = await Promise.all(['core.json', 'written.json', 'body.json'].map(load));
   (core || []).forEach(e => admit(e)); (written || []).forEach(e => admit(e, 1)); BODY = drawing; for (const id in RECHECK) if (X[id]) X[id].not = RECHECK[id]; indexAll();
@@ -1380,6 +1438,7 @@ const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edi
   render(); paint(); for (const id in d?.form || {}) { const i = document.getElementById(id); if (i) i.value = d.form[id]; }
   if (!still) requestAnimationFrame(tick); else document.querySelectorAll('svg[data-live]').forEach(s => { s.lastElementChild.innerHTML = body(X[s.dataset.live], 1); });
   if (still) new MutationObserver(() => document.querySelectorAll('svg[data-live]:not([data-set])').forEach(s => { s.dataset.set = 1; s.lastElementChild.innerHTML = body(X[s.dataset.live], 1); })).observe(document.body, {childList:true, subtree:true});
+  if (gd == null && !trip && !prof() && !who) gd = 0;                                             // nothing set up yet: open the guide
   connect(); fromLink(); addEventListener('hashchange', fromLink); if (GOOGLE.client) readyGoogle().catch(() => {}); };
 /* Updates: remember which version of this file is running. On coming back to the app,
    ask the site if there's a newer one and reload, unless something is unfinished. */
