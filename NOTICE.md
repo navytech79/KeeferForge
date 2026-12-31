@@ -33,3 +33,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Barcode reader (`scan/`)
+
+`scan/reader.js` is barcode-detector 3.2.6 and `scan/zxing_reader.wasm` is from
+zxing-wasm 3.1.9, both Copyright (c) 2023 Ze-Zheng Wu, under the MIT License
+(same terms as printed above). They contain ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp),
+under the Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+## Product facts
+
+Facts for scanned products are requested live from Open Food Facts
+(https://world.openfoodfacts.org), under the Open Database License 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/

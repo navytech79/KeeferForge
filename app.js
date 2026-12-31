@@ -223,12 +223,13 @@ addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return; try
 /* ----- Backup files -----
    Checks every record before accepting it: known kinds, safe ids, a real
    date, and numbers where numbers belong. Anything else is left out. */
-const KIND = ['p','w','f','h','c','t','q'];
+const KIND = ['p','w','f','h','c','t','q','b'];
 const clean = data => { const out = {}, n = v => v === '' || v == null ? v : Number.isFinite(+v) ? +v : '';
   for (const [id, v] of Object.entries(data && typeof data === 'object' ? data : {})) {
     if (!/^[\w-]{1,90}$/.test(id) || !v || typeof v !== 'object' || !KIND.includes(v.k) || (v.day && !/^\d{4}-\d\d-\d\d$/.test(v.day)) || (v.who && !/^[\w-]{1,60}$/.test(v.who))) continue;
     const x = {...v};
     for (const k of ['at','mins','before','after','cal','pro','carb','fat','fib','sat','na','q','i','n','days','lvl']) if (k in x) x[k] = n(x[k]);
+    if (x.k === 'b' && !/^\d{8,14}$/.test(x.code)) continue;                       // a saved product needs its barcode
     if (x.k === 'w') { x.moves = (x.moves || []).filter(m => /^[\w-]+$/.test(m)); x.sets = (x.sets || []).map(t => ({id:String(t.id), w:n(t.w), r:n(t.r)})); x.unit = x.unit === 'kg' ? 'kg' : 'lb'; }
     if (x.k === 'c') x.moves = (x.moves || []).filter(m => /^[\w-]+$/.test(m.id)).map(m => ({...m, sets:n(m.sets) || 1, side:n(m.side), ...(m.s ? {s:n(m.s)} : {r:n(m.r) || 10})}));
     if (x.k === 'p') Object.assign(x, {areas:(x.areas || []).filter(a => AREAS[a]), eq:(x.eq || []).filter(q => EQUIP[q]), skip:(x.skip || []).filter(m => /^[\w-]+$/.test(m)), focus:FOCUS[x.focus] ? x.focus : 'strength', lvl:[1, 2, 3].includes(x.lvl) ? x.lvl : 1, text:String(x.text || '')});
@@ -570,8 +571,10 @@ let FOODS = null, asked = false;
 const getFoods = async () => { if (asked) return; asked = true; const l = await load('foods.json'); if (!l) asked = false;
   FOODS = l && l.map(f => ({id:f[0], name:f[1], rank:f[2], per:f.slice(3, 10), size:f[10], text:(f[1] + ' ' + f[11]).toLowerCase()})); if (tab === 'Food') { shown = shown || 'x'; const y = scrollY; render(); scrollTo(0, y); } };
 // Foods from the person's own library. Amounts are per serving, so one serving is stored as "100 g"
-const libFoods = () => (who ? [] : g.lib || []).map(f => ({...f, lib:true, rank:3, size:[[f.size, 100]], text:(f.name + ' ' + f.brand).toLowerCase()}));
-const foodBy = id => /^lib-/.test(id) ? libFoods().find(f => f.id === id) : FOODS?.find(f => f.id === id);
+// Scanned products are kept per serving too, and can also be logged by weight if the label gives one
+const products = () => all('b').map(v => { const w = weight(v.size); return {id:'b-' + v.code, name:v.name, brand:v.brand || '', lib:true, rank:3, per:NUT.map(([k]) => v[k] === '' || v[k] == null ? null : +v[k]), size:[[v.size, 100], ...(w ? [[w[1], 100 / w[0]]] : [])], text:(v.name + ' ' + (v.brand || '')).toLowerCase()}; });
+const libFoods = () => [...products(), ...(who ? [] : g.lib || []).map(f => ({...f, lib:true, rank:3, size:[[f.size, 100]], text:(f.name + ' ' + f.brand).toLowerCase()}))];
+const foodBy = id => /^(lib|b)-/.test(id) ? libFoods().find(f => f.id === id) : FOODS?.find(f => f.id === id);
 // Best matches first: common foods, then names that start with the word, then shorter names
 const seek = q => { const words = q.toLowerCase().split(/[\s,]+/).filter(Boolean).map(w => w.length > 3 ? w.replace(/(?<!s)s$/, '') : w); if (!words.length || !FOODS) return [];
   return [...libFoods(), ...FOODS].flatMap(f => { let pts = (2 - f.rank) * 5 + f.name.length / 20;
@@ -603,10 +606,10 @@ const food = () => { if (nd) return goals(); getFoods(); const L = all('f').filt
  ${gaps ? `<p class="small soft">${gaps} ${gaps === 1 ? 'entry is' : 'entries are'} missing some amounts, so your real totals may be higher.</p>` : ''}
  <p class="small soft" style="margin-bottom:4px">Suggested amounts: ${t.from.toLowerCase()}.</p><button data-act="goals">Change suggested amounts</button>
  <h2>${e ? 'Edit food' : 'Add food'}</h2>
- ${f1 ? `<div class="pickfood"><h3>${esc(f1.name)}</h3><div class="two" style="margin-top:12px"><div><label for="pfq">How many</label><input id="pfq" type="number" inputmode="decimal" min="0" max="5000" step="any" data-in="pf" data-f="q" value="${esc(food1.q)}"></div><div><label for="pfi">Serving</label><select id="pfi" data-in="pf" data-f="i">${sizes(f1).map(([l, g], i) => `<option value="${i}" ${i === +food1.i ? 'selected' : ''}>${esc(l)}${f1.lib || / g$|gram|ounce/.test(l) ? '' : ` (${num(g)} g)`}</option>`).join('')}</select></div></div><div id="pfacts">${facts(worth(f1, food1.q, food1.i))}</div>${mealPick(e?.meal)}${noteBox(e?.note)}<button class="go" style="margin-top:14px" data-act="savefood">${e ? 'Save' : 'Add to ' + nice(foodDay).toLowerCase()}</button><button class="txt" data-act="stopedit">Cancel</button></div>`
+ ${prod ? prodForm() : f1 ? `<div class="pickfood"><h3>${esc(f1.name)}</h3>${/^b-/.test(f1.id) ? `<button class="txt" style="margin-left:-8px" data-act="fixprod">Fix label numbers</button>` : ''}<div class="two" style="margin-top:12px"><div><label for="pfq">How many</label><input id="pfq" type="number" inputmode="decimal" min="0" max="5000" step="any" data-in="pf" data-f="q" value="${esc(food1.q)}"></div><div><label for="pfi">Serving</label><select id="pfi" data-in="pf" data-f="i">${sizes(f1).map(([l, g], i) => `<option value="${i}" ${i === +food1.i ? 'selected' : ''}>${esc(l)}${f1.lib || / g$|gram|ounce/.test(l) ? '' : ` (${num(g)} g)`}</option>`).join('')}</select></div></div><div id="pfacts">${facts(worth(f1, food1.q, food1.i))}</div>${mealPick(e?.meal)}${noteBox(e?.note)}<button class="go" style="margin-top:14px" data-act="savefood">${e ? 'Save' : 'Add to ' + nice(foodDay).toLowerCase()}</button><button class="txt" data-act="stopedit">Cancel</button></div>`
  : own || (e && !e.f) ? `<form data-form="food"><div><label for="fname">What did you have?</label><input id="fname" required maxlength="120" value="${esc(e?.name)}" autocomplete="off"></div><div><label for="famt">Portion (optional)</label><input id="famt" maxlength="80" value="${esc(e?.amt)}" placeholder="1 cup" autocomplete="off"></div><div>${mealPick(e?.meal)}</div><p class="soft small">Copy these from the label for the amount you ate. Leave blank anything you don’t know.</p>
  <div class="two">${NUT.map(([k, l, u]) => `<div><label for="f-${k}">${l}${u ? ` (${u})` : ''}</label><input id="f-${k}" type="number" min="0" max="20000" step="any" inputmode="decimal" value="${esc(e?.[k])}"></div>`).join('')}</div>${noteBox(e?.note)}<button class="go">${e ? 'Save' : 'Add'}</button><button type="button" class="txt" data-act="stopedit">Cancel</button></form>`
- : `<label for="fq2">Search foods</label><input id="fq2" type="search" data-in="fq" value="${esc(fq)}" placeholder="chicken breast, banana, oatmeal" autocomplete="off"><div id="fhits">${foodHits()}</div><button class="txt" style="margin-left:-8px" data-act="ownfood">Type it in from a label instead</button>
+ : `<button class="go" style="margin-bottom:18px" data-act="scan">Scan barcode</button><label for="fq2">Search foods</label><input id="fq2" type="search" data-in="fq" value="${esc(fq)}" placeholder="chicken breast, banana, oatmeal" autocomplete="off"><div id="fhits">${foodHits()}</div><button class="txt" style="margin-left:-8px" data-act="ownfood">Type it in from a label instead</button>
  ${recent.length ? `<p class="soft" style="margin-top:12px">Add again:</p><div class="chips">${recent.map(f => `<button data-act="again" data-v="${f.id}">${esc(f.name)}</button>`).join('')}</div>` : ''}`}
  <h2>Eaten</h2>${L.length ? [...new Set([...meals(), ...L.map(f => f.meal)])].map(m => { const M = L.filter(f => f.meal === m); return M.length ? `<div class="row" style="justify-content:space-between;margin-top:18px"><h3>${esc(m)}</h3><span class="soft">${num(total(M).cal)} cal</span></div><ul class="list">${M.map(f => `<li style="flex-wrap:wrap"><div style="flex:1 1 200px"><b>${esc(f.name)}</b>${f.amt ? `<br><span class="soft small">${esc(f.amt)}</span>` : ''}<br><span class="soft small">${esc([f.cal !== '' && f.cal != null && num(f.cal) + ' cal', ...[['pro','protein'],['carb','carbs'],['fat','fat']].map(([k, l]) => f[k] !== '' && f[k] != null && num(f[k]) + ' g ' + l)].filter(Boolean).join(', '))}</span>${f.note ? `<br><span class="small">${esc(f.note)}</span>` : ''}</div><button class="txt" data-act="editfood" data-v="${f.id}">Edit</button><button class="txt" data-act="del" data-v="${f.id}">Delete</button></li>`).join('')}</ul>` : ''; }).join('') : '<p class="soft">Nothing logged for this day yet.</p>'}
  <h2>Water</h2><div class="row"><div class="grow"><span class="big">${water}</span> ${water === 1 ? 'glass' : 'glasses'}</div><button data-act="water" data-v="-1" aria-label="Remove a glass" ${water ? '' : 'disabled'}>−</button><button data-act="water" data-v="1" aria-label="Add a glass">+</button></div>
@@ -661,7 +664,7 @@ const account = () => { const p = prof(), t = p.nut?.mode, td = p.tdays || [];
  ${sec('a-people', 'Who’s exercising', esc([nameOf(''), ...people().map(q => q.name)].join(', ')), () => `<p>Each person gets their own plan, food log and progress on this device.</p><div class="chips">${chip('person', '', nameOf(''), !who)}${people().map(q => chip('person', q.id, q.name, who === q.id)).join('')}</div>
  <form data-form="person"><label for="pname">Add a person</label><input id="pname" required maxlength="40" autocomplete="off" placeholder="Name"><button>Add</button></form>${who ? `<button class="txt" data-act="delperson">Remove ${esc(nameOf(who))} and all their data</button>` : ''}`)}
  ${sec('a-data', 'Backup', 'Save a copy, or bring one in', () => `<p>${linked() ? 'Your data is in your Google Sheets, with a copy on this device.' : 'Your data is saved in this browser on this device only.'} Download a backup now and then, especially before changing phones or clearing your browser.</p><div class="row"><button data-act="download">Download backup</button><button data-act="copy">Copy backup</button></div><h3>Bring in a backup</h3><p class="soft">Adds to what’s here. Matching records are replaced by the backup’s copy.</p><label for="bfile">Choose a backup file</label><input type="file" id="bfile" accept=".json,application/json,text/plain"><label for="btext" style="margin-top:12px">Or paste a copied backup</label><textarea id="btext" spellcheck="false"></textarea><button class="go" style="margin-top:12px" data-act="restore">Restore</button><p id="bsay" role="status"></p>`)}
- ${sec('a-credits', 'Credits', 'Where the exercises and food data come from', () => `<p class="small">Animations, muscle data and most instructions: <a href="https://github.com/laurentwu/open-exercises-dataset" target="_blank" rel="noopener">Open Exercises Dataset</a> by Laurent Wu, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, resized and combined. Videos: <a href="https://github.com/namnq/workout-free-videos" target="_blank" rel="noopener">Workout Free Videos</a>, CC0. Food data: U.S. Department of Agriculture, <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">FoodData Central</a>, Standard Reference 28. Written guides: <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">Free Exercise DB</a>, public domain. Body diagram: <a href="https://github.com/HichamELBSI/react-native-body-highlighter" target="_blank" rel="noopener">react-native-body-highlighter</a>, copyright 2022 ELABBASSI Hicham, MIT License. Permission is granted free of charge to use, copy, modify and distribute it, provided this notice is included. It is provided “as is”, without warranty of any kind.</p><p class="small">KeeferForge’s own code and design © 2026, all rights reserved.</p>`)}
+ ${sec('a-credits', 'Credits', 'Where the exercises and food data come from', () => `<p class="small">Animations, muscle data and most instructions: <a href="https://github.com/laurentwu/open-exercises-dataset" target="_blank" rel="noopener">Open Exercises Dataset</a> by Laurent Wu, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, resized and combined. Videos: <a href="https://github.com/namnq/workout-free-videos" target="_blank" rel="noopener">Workout Free Videos</a>, CC0. Food data: U.S. Department of Agriculture, <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">FoodData Central</a>, Standard Reference 28. Scanned products: <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>. Barcode reading on iPhone: <a href="https://github.com/Sec-ant/barcode-detector" target="_blank" rel="noopener">barcode-detector</a> (MIT) and <a href="https://github.com/zxing-cpp/zxing-cpp" target="_blank" rel="noopener">ZXing-C++</a> (Apache 2.0). Written guides: <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">Free Exercise DB</a>, public domain. Body diagram: <a href="https://github.com/HichamELBSI/react-native-body-highlighter" target="_blank" rel="noopener">react-native-body-highlighter</a>, copyright 2022 ELABBASSI Hicham, MIT License. Permission is granted free of charge to use, copy, modify and distribute it, provided this notice is included. It is provided “as is”, without warranty of any kind.</p><p class="small">KeeferForge’s own code and design © 2026, all rights reserved.</p>`)}
  <p class="small soft" style="margin-top:20px"><a href="privacy.html">Privacy policy</a> &nbsp; <a href="terms.html">Terms of service</a></p></div>`; };
 const progress = () => { const w = all('w'), wk = monday(dayOf());
  const weeks = [...Array(8).keys()].map(i => { const s = shift(wk, (i - 7) * 7); return {s, n:w.filter(x => x.day >= s && x.day < shift(s, 7)).length}; }); // sessions in each of 8 weeks
@@ -783,12 +786,15 @@ const ACT = {
   startplan: () => begin(FOCUS[prof().focus], build(prof(), nextNo()), true), quick: v => { const ms = quick(QUICK[v]); if (ms.length) begin(v, ms); },
   day: v => { const d = shift(foodDay, +v); if (d <= dayOf()) foodDay = d; edit = null; food1 = null; own = false; },
   water: v => { const id = mine('h-' + foodDay), n = Math.max(0, (items[id]?.n || 0) + +v); save(id, {k:'h', day:foodDay, n, at:Date.now()}); },
-  again: v => { const {id, ...f} = {id:v, ...items[v]}; save(newId('f'), {...f, day:foodDay, meal:guess(), at:Date.now()}); }, editfood: v => { const f = items[v]; edit = v; own = false; food1 = f.f && foodBy(f.f) ? {id:f.f, q:f.q, i:f.i} : null; if (!food1) own = true; render(); $('.pickfood,form[data-form=food]')?.scrollIntoView({block:'center'}); return false; },
-  stopedit: () => { edit = null; food1 = null; own = false; keepY(); return false; },
+  again: v => { const {id, ...f} = {id:v, ...items[v]}; save(newId('f'), {...f, day:foodDay, meal:guess(), at:Date.now()}); }, editfood: v => { const f = items[v]; prod = null; edit = v; own = false; food1 = f.f && foodBy(f.f) ? {id:f.f, q:f.q, i:f.i} : null; if (!food1) own = true; render(); $('.pickfood,form[data-form=food]')?.scrollIntoView({block:'center'}); return false; },
+  // Barcode scanner
+  scan: () => { openScan(); return false; }, scanoff: () => { closeScan(); return false; }, scanretry: () => { lookUp(prod.code); return false; }, fixprod: () => { const v = items[mine(food1.id)]; if (v) prod = {...v, fix:true}; showPick(); return false; },
+  scanlight: (v, b) => { if (!cam?.stream) return false; cam.lit = !cam.lit; b.setAttribute('aria-pressed', cam.lit); cam.stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:cam.lit}]}).catch(() => {}); return false; },
+  stopedit: () => { prod = null; edit = null; food1 = null; own = false; keepY(); return false; },
   pickfood: v => { food1 = {id:v, q:1, i:0}; edit = null; keepY(); $('.pickfood').scrollIntoView({block:'center'}); return false; }, ownfood: () => { own = true; keepY(); return false; },
   // Save a food chosen from the list, keeping how it was measured so it can be edited
   savefood: () => { const f = foodBy(food1.id), q = +food1.q; if (!(q > 0)) return false; const [l] = sizes(f)[food1.i], old = edit && items[edit];
-    save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:f.name, meal:$('#fmeal').value, note:$('#fnote').value.trim(), f:f.id, q, i:+food1.i, amt:/^(gram|ounce)$/.test(l) ? `${q} ${l}${q === 1 ? '' : 's'}` : q === 1 ? l : `${q} × ${l}`, ...worth(f, q, food1.i)}); food1 = null; edit = null; fq = ''; shown = ''; keepY(); return false; },
+    save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:f.name, meal:$('#fmeal').value, note:$('#fnote').value.trim(), f:f.id, q, i:+food1.i, amt:/^(gram|ounce|ml)$/.test(l) ? `${q} ${l}${q === 1 || l === 'ml' ? '' : 's'}` : q === 1 ? l : `${q} × ${l}`, ...worth(f, q, food1.i)}); food1 = null; edit = null; fq = ''; shown = ''; keepY(); return false; },
   // Google Sheets
   gsign: () => { signIn(() => linked() ? sync() : findSheets()); return false; }, gsync: () => { if (signedIn()) sync(); else signIn(sync); return false; }, gnow: () => { sync(); return false; },
   gmake: (v, b) => { if (!signedIn()) { signIn(() => ACT.gmake(v)); return false; } if (b) b.disabled = true; makeSheet(v).then(() => { shown = shown || 'x'; keepY(); }); return false; }, gpick: v => { if (signedIn()) pickSheet(v); else signIn(() => pickSheet(v)); return false; },
@@ -857,6 +863,8 @@ document.addEventListener('input', ev => { const i = ev.target, k = i.dataset.in
 
 // Forms: food entries and other activities
 document.addEventListener('submit', ev => { ev.preventDefault(); const val = id => $('#' + id).value.trim();
+  if (ev.target.dataset.form === 'code') { const code = tidy(val('scancode')); if (!code) return scanSay('That number doesn’t look right. Type every digit under the barcode, including the small ones at each end.'); closeScan(); lookUp(code); return; }
+  if (ev.target.dataset.form === 'prod') { if (val('pr-name') && val('pr-size')) saveProd(val); return; }
   if (ev.target.dataset.form === 'food') { if (!val('fname')) return; const old = edit && items[edit], v = Object.fromEntries(NUT.map(([n]) => [n, val('f-' + n) === '' ? '' : Math.max(0, +val('f-' + n))]));
     if (v.cal === '' && v.pro !== '' && v.carb !== '' && v.fat !== '') v.cal = Math.round(v.pro * 4 + v.carb * 4 + v.fat * 9);     // work out calories from the three macros
     save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:val('fname'), meal:val('fmeal'), amt:val('famt'), note:val('fnote'), ...v}); edit = null; own = false; }
@@ -886,7 +894,7 @@ try { g = {out:{}, ...JSON.parse(localStorage.getItem(GKEY))}; } catch {}
 const keepG = () => { try { localStorage.setItem(GKEY, JSON.stringify(g)); } catch {} };
 const linked = () => !!(g.food || g.work);
 const signedIn = () => token && Date.now() < tokenEnd;
-const sheetOf = k => k === 'f' ? 'food' : 'work';        // which sheet a kind of record lives in
+const sheetOf = k => k === 'f' || k === 'b' ? 'food' : 'work';        // which sheet a kind of record lives in
 const waiting = () => Object.values(g.out).filter(k => g[sheetOf(k)]).length;
 
 // Called after every save. Only the first person on this device syncs.
@@ -1000,11 +1008,38 @@ const syncSets = async (sid, info, sent) => { let rows = await readTab(sid, 'Set
   const by = {}; for (const r of rows.slice(1)) if (r[8] && r[7]) (by[r[8]] = by[r[8]] || []).push({id:String(r[7]), w:readNum(r[4]), r:readNum(r[6])});
   for (const [id, v] of Object.entries(items)) if (v.k === 'w' && !v.who && v.moves) items[id] = {...v, sets:(by[id] || []).filter(s => /^[\w-]+$/.test(s.id))}; };
 
-// The person's own food library, shown first in food search
-const readLib = async sid => { const rows = await readTab(sid, 'Food Library'), h = rows.findIndex((r, i) => i < 30 && r.some(x => /^food item/i.test(x)) && r.some(x => /^calorie/i.test(x))); if (h < 0) return;
-  const c = re => rows[h].findIndex(x => re.test(String(x).trim())), at = [/^food item/i, /serving/i, /^calorie/i, /^protein/i, /^carb/i, /^fat/i, /^fib/i, /^sat/i, /^sodium/i, /brand/i].map(c), seen = new Set();
-  g.lib = rows.slice(h + 1).flatMap(r => { const v = i => i < 0 ? '' : r[i] ?? '', name = String(v(at[0])).trim(), id = 'lib-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 70); if (!name || !v(at[1]) || seen.has(id)) return [];   // skips averages and unnamed rows
-    seen.add(id); return [{id, name, size:String(v(at[1])), brand:String(v(at[9])), per:at.slice(2, 9).map(i => { const n = readNum(v(i)); return n === '' ? null : n; })}]; }).slice(0, 1000); };
+/* The person's own food library, shown first in food search. Rows with a
+   barcode pair up with scanned products both ways; other rows are only read,
+   never changed. Extra columns are added the first time a product is saved. */
+const LIBCOLS = [['name',/^food item/i,'Food Item','t'],['brand',/^brand/i,'Brand / Source','t'],['size',/^serving/i,'Serving Size','t'],['cal',/^calorie/i,'Calories (kcal)'],['pro',/^protein/i,'Protein (g)'],['fat',/^fat/i,'Fat (g)'],['carb',/^carb/i,'Carbs (g)'],['fib',/^fib/i,'Fiber (g)'],['sat',/^sat/i,'Saturated Fat (g)'],['na',/^sodium/i,'Sodium (mg)'],['code',/^barcode/i,'Barcode','t']];
+const syncLib = async (sid, tabs, first) => { const mineB = () => Object.entries(items).filter(([, v]) => v.k === 'b' && !v.who), done = id => { delete g.out[id]; };
+  if (first) for (const [id] of mineB()) g.out[id] = 'b';                               // a newly linked sheet gets every product saved here
+  const out = Object.entries(g.out).filter(([, k]) => k === 'b').map(([id]) => [id, items[id]]);
+  if (!tabs['Food Library']) { if (!out.length) return; await wantTab(sid, tabs, 'Food Library', LIB); }
+  const info = tabs['Food Library'], rows = await readTab(sid, 'Food Library'), h = rows.findIndex((r, i) => i < 30 && r.some(x => /^food item/i.test(x)) && r.some(x => /^calorie/i.test(x)));
+  if (h < 0) { out.forEach(([id]) => done(id)); return; }                                 // no headings to go by: keep products on this device only
+  const at = {}; for (const [k, re] of LIBCOLS) at[k] = rows[h].findIndex(x => re.test(String(x).trim()));
+  // Read every row: barcoded ones by code, the rest as plain library foods
+  const cell = (r, k) => at[k] < 0 ? '' : r[at[k]] ?? '', where = {}, seen = new Set(), lib = [];
+  rows.forEach((r, i) => { const name = String(cell(r, 'name')).trim(); if (i <= h || !name || !cell(r, 'size')) return;      // skips averages and unnamed rows
+    const raw = String(cell(r, 'code')).replace(/\D/g, ''), code = raw && tidy(raw.length > 8 ? raw.padStart(13, '0') : raw.padStart(8, '0')), nums = Object.fromEntries(NUT.map(([k]) => [k, readNum(cell(r, k))]));   // a typed number may have lost its leading zeros
+    if (code) { if (!where['b-' + code]) where['b-' + code] = {i, v:{k:'b', code, at:items['b-' + code]?.at || Date.now(), name, brand:String(cell(r, 'brand')), size:String(cell(r, 'size')), ...nums}}; return; }
+    const id = 'lib-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 70); if (seen.has(id)) return; seen.add(id);
+    lib.push({id, name, size:String(cell(r, 'size')), brand:String(cell(r, 'brand')), per:NUT.map(([k]) => nums[k] === '' ? null : nums[k])}); });
+  // Send waiting products: change the matching row, or add a new one
+  const send = out.filter(([id, v]) => v && !(first && where[id]));                        // on first linking, the sheet's version wins
+  if (send.length) { let next = Math.max(...rows.slice(h).map(r => r.length)); const miss = LIBCOLS.filter(([k]) => at[k] < 0);
+    if (next + miss.length > info.cols) { await call(`${SHEETS}/${sid}:batchUpdate`, 'POST', {requests:[{appendDimension:{sheetId:info.id, dimension:'COLUMNS', length:next + miss.length - info.cols}}]}); info.cols = next + miss.length; }
+    await write(sid, miss.map(([k, , head]) => { at[k] = next++; return {range:`'Food Library'!${letter(at[k])}${h + 1}`, values:[[head]]}; }));
+    const cells = v => LIBCOLS.map(([k, , , t]) => [at[k], t === 't' ? lit(v[k]) : v[k] ?? '']), add = [];
+    await write(sid, send.filter(([id]) => where[id]).flatMap(([id, v]) => cells(v).map(([c, x]) => ({range:`'Food Library'!${letter(c)}${where[id].i + 1}`, values:[[x]]}))));
+    for (const [id, v] of send) if (!where[id]) { const line = Array(Math.max(...Object.values(at)) + 1).fill(''); for (const [c, x] of cells(v)) line[c] = x; add.push(line); }
+    // "append" finds the end of the table itself, so it can't land on rows something else just added
+    if (add.length) await call(`${SHEETS}/${sid}/values/${quoted('Food Library', `A${h + 1}:${letter(Math.max(...Object.values(at)))}${h + 1}`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, 'POST', {values:add}); }
+  const sent = new Set(send.map(([id]) => id)); for (const [id, v] of out) if (items[id] === v) done(id);
+  for (const [id] of mineB()) if (!where[id] && !sent.has(id) && !g.out[id]) delete items[id];                    // removed in the sheet
+  for (const id in where) if (!sent.has(id) && !g.out[id]) items[id] = where[id].v;                               // added or fixed in the sheet
+  const names = new Set(mineB().map(([, v]) => v.name.toLowerCase())); g.lib = lib.filter(f => !(/^auto added/i.test(f.brand) && names.has(f.name.toLowerCase()))).slice(0, 1000); };   // hide auto-added copies of scanned products
 
 // A small tab of each day's targets, so a dashboard in the sheet can follow training days too.
 // Covers the last 30 days and the next 14; rewritten only when something in it changes.
@@ -1025,7 +1060,7 @@ const wantTab = async (sid, tabs, name, heads) => { if (tabs[name]) return;
 const sync = async () => { if (!linked()) return; if (!signedIn()) return badge(); if (busy) { again = 1; return; }
   busy = true; say('Syncing…');
   try {
-    if (g.food) { const sid = g.food.id, tabs = await tabsOf(sid), t = TABLES.food; await wantTab(sid, tabs, t.tab, t.cols.map(c => c[1])); await syncTable(sid, t, tabs[t.tab], g.food.first); if (tabs['Food Library']) await readLib(sid); delete g.food.first; }
+    if (g.food) { const sid = g.food.id, tabs = await tabsOf(sid), t = TABLES.food; await wantTab(sid, tabs, t.tab, t.cols.map(c => c[1])); await syncTable(sid, t, tabs[t.tab], g.food.first); await syncLib(sid, tabs, g.food.first); delete g.food.first; }
     if (g.work) { const sid = g.work.id, tabs = await tabsOf(sid), w = TABLES.work, d = TABLES.data; await wantTab(sid, tabs, w.tab, w.cols.map(c => c[1])); await wantTab(sid, tabs, 'Sets', SETS); await wantTab(sid, tabs, d.tab, d.cols.map(c => c[1]));
       const before = Object.fromEntries(Object.entries(items).filter(([, v]) => v.k === 'w').map(([id, v]) => [id, v])), sent = await syncTable(sid, w, tabs[w.tab], g.work.first);
       for (const id in items) if (items[id].k === 'w' && !items[id].sets && before[id]?.sets) items[id].sets = before[id].sets;
@@ -1037,7 +1072,7 @@ const sync = async () => { if (!linked()) return; if (!signedIn()) return badge(
     say(m === 'signin' ? 'Tap Sync to sign in again.' : m === 'noaccess' ? 'Google wouldn’t open that sheet. It may have been deleted, or it belongs to another Google account.' : m.startsWith('headings:') ? `Couldn’t find the headings on the ${m.slice(9)} tab. It needs a row with Date and the other column names.` : m.startsWith('lost:') ? '' : 'Couldn’t sync just now. Your changes are safe on this device and will be sent later.'); }
   if (again) { again = 0; return sync(); }
   if (prof() && draft && !draft.view && draft.fresh) draft = null;                 // a returning person's plan arrived during setup
-  if (!W && !typing()) { const y = scrollY; shown = shown || 'x'; render(); scrollTo(0, y); } };
+  if (!W && !typing() && !$('#view form[data-form=food],#view form[data-form=prod],.pickfood')) { const y = scrollY; shown = shown || 'x'; render(); scrollTo(0, y); } };
 const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && $('#view').contains(document.activeElement);
 
 /* ----- Choosing, making and finding sheets ----- */
@@ -1071,6 +1106,91 @@ const gBox = () => { const one = (kind, title, what) => `<div class="gear" style
   <p id="gsay" role="status">${esc(gsay)}</p>${who ? `<p class="soft small">Only ${esc(nameOf(''))}’s records sync. Others can use their own phone and Google account.</p>` : ''}`; };
 
 /* =====================================================================
+   SECTION 9B - BARCODE SCANNER
+   Camera -> barcode number -> product facts -> a form to check -> saved.
+   Android's browser reads barcodes itself; others (iPhone) load a small
+   reader from the "scan" folder the first time. Pictures never leave the
+   phone; only the barcode number is sent, to Open Food Facts.
+   Saved products are records of kind 'b' with the id b-<barcode>.
+   ===================================================================== */
+const BARS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];      // the barcode styles used on groceries
+let cam = null;                                          // the open camera: {stream, timer, last, lit}
+let prod = null;                                         // the product being checked: record fields plus load, msg, off, fix
+
+/* ----- Barcode numbers ----- */
+// The last digit checks the others: counting back from it, digits are worth 3, 1, 3, 1...
+const checks = d => (10 - [...d.slice(0, -1)].reverse().reduce((n, x, i) => n + x * (i % 2 ? 1 : 3), 0) % 10) % 10 === +d.slice(-1);
+// Small cans use a shortened 8-digit code (UPC-E). Its 7th digit says where the dropped zeros go
+const widen = d => { const x = d.slice(1, 7), k = +x[5], mid = k < 3 ? x.slice(0, 2) + k + '0000' + x.slice(2, 5) : k === 3 ? x.slice(0, 3) + '00000' + x.slice(3, 5) : k === 4 ? x.slice(0, 4) + '00000' + x[4] : x.slice(0, 5) + '0000' + k;
+  return d[0] + mid + d[7]; };
+// One standard form for every code: 8 digits, or 13 with leading zeros. '' if it was misread or mistyped
+const tidy = (raw, style) => { let d = String(raw).replace(/\D/g, '');
+  if (d.length === 8 && /^[01]/.test(d) && style !== 'ean_8' && checks(widen(d))) d = widen(d);
+  if (d.length === 14 && d[0] === '0') d = d.slice(1);
+  return [8, 12, 13, 14].includes(d.length) && checks(d) ? d.length === 12 ? '0' + d : d : ''; };
+
+/* ----- The camera ----- */
+const getReader = async () => {
+  try { const have = await BarcodeDetector.getSupportedFormats(), use = BARS.filter(f => have.includes(f)); if (use.length === BARS.length) return new BarcodeDetector({formats:use}); } catch {}   // built in on Android
+  await script('scan/reader.js'); const B = window.BarcodeDetectionAPI;
+  B.prepareZXingModule({overrides:{locateFile:(f, at) => f.endsWith('.wasm') ? 'scan/' + f : at + f}});   // use our own copy, not one from another site
+  return new B.BarcodeDetector({formats:BARS}); };
+const scanSay = t => { $('#scansay').textContent = t; };
+const closeScan = () => { const c = cam; cam = null; if (c) { clearTimeout(c.timer); c.stream?.getTracks().forEach(t => t.stop()); } $('#scanvid').srcObject = null; if ($('#scan').open) $('#scan').close(); };
+const openScan = async () => { const c = cam = {last:''}, v = $('#scanvid'); $('#scancode').value = ''; $('#scanlit').hidden = true; v.hidden = false; $('#scan').showModal(); scanSay('Starting the camera…');
+  const typeIt = t => { v.hidden = true; scanSay(t + ' You can still type the number under the barcode.'); };
+  if (!navigator.mediaDevices?.getUserMedia) return typeIt('This browser can’t use the camera here.');
+  let reader;
+  try { const got = navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720}}}); c.stream = await got; }
+  catch (e) { if (cam === c) typeIt(e.name === 'NotAllowedError' ? 'The camera is blocked. Allow it for this site in your browser’s settings.' : 'The camera couldn’t start.'); return; }
+  if (cam !== c) return c.stream.getTracks().forEach(t => t.stop());                       // closed while asking for permission
+  v.srcObject = c.stream; await v.play().catch(() => {});
+  const track = c.stream.getVideoTracks()[0]; try { $('#scanlit').hidden = !track.getCapabilities?.().torch; } catch {}
+  try { reader = await getReader(); } catch { if (cam === c) typeIt('The barcode reader couldn’t load. Check your signal.'); return; }
+  if (cam !== c) return; scanSay('Point the camera at the barcode and hold still.');
+  // Look about five times a second, and accept a number only when it's read the same twice in a row
+  const look = async () => { if (cam !== c) return; let code = '';
+    try { if (v.readyState > 1) for (const f of await reader.detect(v)) code = code || tidy(f.rawValue, f.format); } catch {}
+    if (cam !== c) return; if (code && code === c.last) { navigator.vibrate?.(60); closeScan(); return lookUp(code); }
+    c.last = code || c.last; c.timer = setTimeout(look, 180); };
+  look(); };
+
+/* ----- Finding the product ----- */
+const OFF = 'https://world.openfoodfacts.org';
+// Turn an Open Food Facts product into our fields, for one serving where it's known, otherwise 100 g
+const fromOFF = p => { const n = p.nutriments || {}, ok = v => v !== '' && v != null && Number.isFinite(+v) && +v >= 0, grams = +p.serving_quantity || 0, unit = p.serving_quantity_unit === 'ml' ? 'ml' : 'g';
+  const served = !!p.serving_size && (grams > 0 || ok(n['energy-kcal_serving']));
+  const get = k => served ? (ok(n[k + '_serving']) ? +n[k + '_serving'] : ok(n[k + '_100g']) && grams ? n[k + '_100g'] * grams / 100 : '') : ok(n[k + '_100g']) ? +n[k + '_100g'] : '';
+  const one = v => v === '' ? '' : Math.round(v * 10) / 10, kj = get('energy'), kcal = get('energy-kcal'), salt = get('salt'), na = get('sodium');     // sodium comes in grams; salt is 2.5 times sodium
+  const text = served ? String(p.serving_size).trim() : '100 g';
+  return {name:String(p.product_name_en || p.product_name || '').trim().slice(0, 120), brand:String(p.brands || '').split(',')[0].trim().slice(0, 60), size:(served && grams && !weight(text) ? `${text} (${grams} ${unit})` : text).slice(0, 60),
+    cal:kcal !== '' ? Math.round(kcal) : kj !== '' ? Math.round(kj / 4.184) : '', pro:one(get('proteins')), carb:one(get('carbohydrates')), fat:one(get('fat')), fib:one(get('fiber')), sat:one(get('saturated-fat')), na:na !== '' ? Math.round(na * 1000) : salt !== '' ? Math.round(salt * 400) : ''}; };
+// The weight written in a serving, like "2/3 cup (55 g)": [55, 'gram']. Lets people log by weight
+const weight = s => { const m = String(s).match(/(\d+(?:\.\d+)?)\s*(g|ml)\b/i); return m && +m[1] > 0 ? [+m[1], m[2].toLowerCase() === 'g' ? 'gram' : 'ml'] : null; };
+const lookUp = async code => { own = false; edit = null; food1 = null; const id = 'b-' + code; tab = 'Food';
+  if (items[mine(id)]) { prod = null; food1 = {id, q:1, i:0}; return showPick(); }          // scanned before: go straight to the amount
+  nd = null; const p = prod = {code, load:true}; showPick(); const blank = {name:'', brand:'', size:'1 serving'};
+  if (/^0?2/.test(code) && code.length === 13) Object.assign(p, blank, {msg:'This looks like a store’s own label for something weighed or packed there, so its facts aren’t in a shared list. Type them in if the package shows them.'});
+  else try { const a = await fetch(`${OFF}/api/v2/product/${code}.json?fields=product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments&app_name=KeeferForge`, {signal:AbortSignal.timeout?.(10000)});
+    if (!a.ok && a.status !== 404) throw Error(a.status); const got = a.status === 404 ? {} : await a.json();
+    if (got.product && got.status !== 0) { Object.assign(p, fromOFF(got.product), {off:true}); const by = p.pro * 4 + p.carb * 4 + p.fat * 9;      // calories should roughly match the macros
+      if (p.cal === '') p.msg = 'The listing has no calories. Copy the missing numbers from the label.'; else if (Math.abs(by - p.cal) > Math.max(40, p.cal * .3)) p.msg = 'The calories don’t quite match the protein, carbs and fat here, so check these numbers closely.'; }
+    else Object.assign(p, blank, {msg:'This one isn’t in Open Food Facts yet. Copy the facts from the label once, and your next scan will find it.'}); }
+  catch { Object.assign(p, blank, {msg:'Couldn’t reach the product list. Try again, or copy the facts from the label.', retry:true}); }
+  delete p.load; if (prod === p && tab === 'Food') showPick(); };
+const showPick = () => { shown = ''; render(); $('.pickfood,form[data-form=prod]')?.scrollIntoView({block:'start'}); };
+
+/* ----- The form for checking a product's label ----- */
+const prodForm = () => prod.load ? '<div class="pickfood"><p role="status">Looking up the product…</p><button class="txt" data-act="stopedit">Cancel</button></div>'
+  : `<form data-form="prod"><h3>${prod.fix ? 'Fix label numbers' : 'Check against the label'}</h3>${prod.msg ? `<p class="warn" role="status">${esc(prod.msg)}</p>` : ''}${prod.off ? `<p class="soft small">From <a href="${OFF}/product/${esc(prod.code)}" target="_blank" rel="noopener">Open Food Facts</a>, a list anyone can edit. Fix anything that doesn’t match your package.</p>` : ''}${prod.retry ? '<button type="button" data-act="scanretry">Try again</button>' : ''}
+  <div><label for="pr-name">Product</label><input id="pr-name" required maxlength="120" value="${esc(prod.name)}" autocomplete="off"></div><div><label for="pr-brand">Brand (optional)</label><input id="pr-brand" maxlength="60" value="${esc(prod.brand)}" autocomplete="off"></div>
+  <div><label for="pr-size">Serving size</label><input id="pr-size" required maxlength="60" value="${esc(prod.size)}" placeholder="2/3 cup (55 g)" autocomplete="off"></div><p class="soft small">Amounts for one serving. Leave blank anything the label doesn’t show.</p>
+  <div class="two">${NUT.map(([k, l, u]) => `<div><label for="pr-${k}">${l}${u ? ` (${u})` : ''}</label><input id="pr-${k}" type="number" min="0" max="20000" step="any" inputmode="decimal" ${k === 'cal' ? 'required' : ''} value="${esc(prod[k])}"></div>`).join('')}</div>
+  <button class="go">Save and choose amount</button><button type="button" class="txt" data-act="stopedit">Cancel</button><p class="soft small">Barcode ${esc(prod.code)}</p></form>`;
+const saveProd = val => { const old = items[mine('b-' + prod.code)]; save(mine('b-' + prod.code), {k:'b', code:prod.code, at:old?.at || Date.now(), name:val('pr-name'), brand:val('pr-brand'), size:val('pr-size'), ...Object.fromEntries(NUT.map(([k]) => [k, val('pr-' + k) === '' ? '' : Math.max(0, +val('pr-' + k))]))});
+  food1 = food1 && prod.fix ? {...food1, i:0} : {id:'b-' + prod.code, q:1, i:0}; prod = null; showPick(); };
+
+/* =====================================================================
    SECTION 10 - START UP
    Restores an unfinished workout or setup if the page updates mid-use.
    ===================================================================== */
@@ -1079,10 +1199,10 @@ const gBox = () => { const one = (kind, title, what) => `<div class="gear" style
 const LEFT = 'keeferforge-left';
 const hot = { snapshot: f => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') try { sessionStorage.setItem(LEFT, JSON.stringify({at:Date.now(), today:dayOf(), d:f()})); } catch {} }) };
 try { const l = JSON.parse(sessionStorage.getItem(LEFT)); if (l && Date.now() - l.at < 216e5) { hot.data = l.d; if (l.today !== dayOf()) hot.data.foodDay = dayOf(); } } catch {}
-hot?.snapshot?.(() => ({tab, draft, open, foodDay, edit, W, cw, pick, find, fq, food1, own, nd, mf, accOpen, form:Object.fromEntries([...document.querySelectorAll('#view form input,#view form select,#wnote')].map(i => [i.id, i.value]))}));
+hot?.snapshot?.(() => ({tab, draft, open, foodDay, edit, W, cw, pick, find, fq, food1, prod:prod?.load ? null : prod, own, nd, mf, accOpen, form:Object.fromEntries([...document.querySelectorAll('#view form input,#view form select,#wnote')].map(i => [i.id, i.value]))}));
 // Fetch a data file beside this page; null if it can't be reached
 const load = async f => { try { const a = await fetch(f); return a.ok ? await a.json() : null; } catch { return null; } };
-const boot = async d => { if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, own = false, nd = null, mf = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
+const boot = async d => { if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, prod = null, own = false, nd = null, mf = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
   EX.forEach(adopt);
   const [core, written, drawing] = await Promise.all(['core.json', 'written.json', 'body.json'].map(load));
   (core || []).forEach(e => admit(e)); (written || []).forEach(e => admit(e, 1)); BODY = drawing; for (const id in RECHECK) if (X[id]) X[id].not = RECHECK[id]; indexAll();
@@ -1094,6 +1214,8 @@ const boot = async d => { if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw
   if (still) new MutationObserver(() => document.querySelectorAll('svg[data-live]:not([data-set])').forEach(s => { s.dataset.set = 1; s.lastElementChild.innerHTML = body(X[s.dataset.live], 1); })).observe(document.body, {childList:true, subtree:true});
   connect(); if (GOOGLE.client) readyGoogle().catch(() => {}); };
 addEventListener('online', () => { if (signedIn()) sync(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && cam) closeScan(); });     // never leave the camera on in the background
+$('#scan').addEventListener('close', () => { if (cam) closeScan(); });                                  // closed with the back or Escape key
 document.addEventListener('visibilitychange', () => { if (!document.hidden && signedIn() && linked() && Date.now() - (g.at || 0) > 6e4) sync(); });   // pick up sheet edits on return
 hot?.ready ? hot.ready(boot) : boot(hot?.data);
 }

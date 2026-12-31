@@ -78,6 +78,20 @@ nav div{max-width:760px;margin:auto;display:grid;grid-template-columns:repeat(5,
 .prog{height:6px;background:#0002;border-radius:3px}.prog i{display:block;height:100%;background:#2b1630;border-radius:3px}
 input[type=range]{padding:0;border:0;accent-color:var(--hot)}
 </style>
+<!-- ===== BARCODE SCANNER: camera window, opened from the Food tab ===== -->
+<style>
+/* Fills a phone screen; the camera picture keeps its shape and the guide box sits in the middle */
+#scan{width:min(520px,100%);max-width:100%;height:100dvh;max-height:100dvh;margin:auto;padding:16px;border:0;box-sizing:border-box;background:var(--bg);color:var(--ink);overflow:auto}
+#scan::backdrop{background:#000b}#scanbox{position:relative}#scanvid{display:block;width:100%;height:46dvh;object-fit:cover;background:#000;border-radius:16px}#scanvid[hidden],#scanvid[hidden]+i{display:none}
+#scanbox i{position:absolute;inset:30% 12%;border:3px solid #ffc53a;border-radius:12px;pointer-events:none}
+</style>
+<dialog id="scan" aria-labelledby="scanhead">
+<div class="row" style="justify-content:space-between"><h2 id="scanhead" style="margin:0">Scan barcode</h2><button data-act="scanoff">Close</button></div>
+<p id="scansay" role="status"></p>
+<div id="scanbox"><video id="scanvid" playsinline muted></video><i></i></div>
+<button id="scanlit" data-act="scanlight" aria-pressed="false" style="margin-top:12px" hidden>Light</button>
+<form data-form="code" style="margin-top:16px"><label for="scancode">Or type the number under the barcode</label><input id="scancode" inputmode="numeric" maxlength="20" autocomplete="off"><button>Look up</button></form>
+</dialog>
 <div id="player" role="dialog" aria-modal="true" aria-label="Workout" hidden></div>
 
 <script src="app.js"></script>
