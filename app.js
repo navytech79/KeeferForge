@@ -485,15 +485,15 @@ const today = () => { const p = prof(), ms = build(p, nextNo()), done = all('w')
  ${p.lvl > 1 && ['posture','strength'].includes(p.focus) && !hasLoad(p) ? `<div class="warn" style="border-color:var(--line)"><h3 style="color:inherit">Want weights in this plan?</h3><p>${LEVELS[p.lvl][0]} plans use weights, but none are on your equipment list yet, so these are mostly bodyweight.</p><button data-act="mygear">Add my equipment</button></div>` : ''}
  ${tonalSwitch(p)}<h2>In this session</h2><ul class="list">${ms.map(moveRow).join('')}</ul>
  ${ms.length ? `<h2>Muscles worked</h2>${sessionMap(ms)}` : ''}
- <div class="row" style="margin-top:20px"><button data-act="mygear">My equipment</button><button data-act="adjust">Adjust plan</button></div>
+ <div class="row" style="margin-top:20px"><button data-act="mygear">My equipment</button><button data-act="adjust">Adjust plan</button>${ms.length ? '<button data-act="sharetoday">Share this workout</button>' : ''}</div>
  <h2>Quick sessions</h2><ul class="list">${Object.entries(QUICK).map(([n, ids]) => `<li><div class="grow"><h3>${n}</h3><span class="soft">About ${minutes(quick(ids))} minutes</span></div><button data-act="quick" data-v="${n}">Start</button></li>`).join('')}</ul></div>`; };
 
 // Saved workouts; with Tonal only on, just the ones Tonal (and the floor) can cover
 const mineNow = p => all('c').filter(c => !onlyTonal(p) || known(c.moves).every(m => hasFor(X[m.id], p)));
-const plan = () => { if (cw) return builder(); const p = prof(), n = nextNo();
- return `<section class="hero"><h1>Your plan</h1><p>${FOCUS[p.focus]}, ${p.days} days a week, ${p.mins} minutes.</p>${p.areas.length ? `<p>Planned around: ${p.areas.map(a => AREAS[a].toLowerCase()).join(', ')}.</p>` : ''}<div class="row" style="margin-top:12px"><button data-act="mygear">My equipment</button><button data-act="adjust">Adjust plan</button></div></section><div class="pad">
+const plan = () => { if (cw) return builder(); if (sh) return sharedView(); if (sp) return sendPlan(); const p = prof(), n = nextNo();
+ return `<section class="hero"><h1>Your plan</h1><p>${FOCUS[p.focus]}, ${p.days} days a week, ${p.mins} minutes.</p>${p.areas.length ? `<p>Planned around: ${p.areas.map(a => AREAS[a].toLowerCase()).join(', ')}.</p>` : ''}<div class="row" style="margin-top:12px"><button data-act="mygear">My equipment</button><button data-act="adjust">Adjust plan</button><button data-act="shareplan">Share plan</button></div></section><div class="pad">
  ${tonalSwitch(p)}<h2>Switch focus</h2><div class="chips">${Object.entries(FOCUS).map(([k, l]) => chip('switch', k, l, p.focus === k)).join('')}</div>
- <h2>My workouts</h2>${mineNow(p).length ? `<ul class="list">${mineNow(p).map(c => `<li><div class="grow"><h3>${esc(c.name)}</h3><span class="soft">${known(c.moves).length} moves, about ${minutes(known(c.moves))} min</span><div class="row" style="gap:4px"><button class="txt" data-act="editcw" data-v="${c.id}">Edit</button><button class="txt" data-act="del" data-v="${c.id}">Delete</button></div></div><button data-act="startcw" data-v="${c.id}">Start</button></li>`).join('')}</ul>` : `<p>${all('c').length ? 'None of your workouts are Tonal only.' : 'Build your own from any move in the library.'}</p>`}<button data-act="newcw" style="margin-top:12px">New workout</button>
+ <h2>My workouts</h2>${mineNow(p).length ? `<ul class="list">${mineNow(p).map(c => `<li><div class="grow"><h3>${esc(c.name)}</h3><span class="soft">${known(c.moves).length} moves, about ${minutes(known(c.moves))} min</span><div class="row" style="gap:4px"><button class="txt" data-act="editcw" data-v="${c.id}">Edit</button><button class="txt" data-act="sharecw" data-v="${c.id}">Share</button><button class="txt" data-act="del" data-v="${c.id}">Delete</button></div></div><button data-act="startcw" data-v="${c.id}">Start</button></li>`).join('')}</ul>` : `<p>${all('c').length ? 'None of your workouts are Tonal only.' : 'Build your own from any move in the library.'}</p>`}<div class="row" style="margin-top:12px"><button data-act="newcw">New workout</button><button data-act="linkbox" aria-expanded="${lk}">Add from a link</button></div>${linkBox()}
  <h2>Ready-made workouts</h2><ul class="list">${Object.entries(offered(p)).map(([k, ids]) => { const ms = starter(ids), out = ids.length - ms.length; return `<li><div class="grow"><h3>${k}</h3><span class="soft">${ms.length} moves, about ${minutes(ms)} min${out ? `. ${out} left out for your sore areas` : ''}</span><div><button class="txt" style="margin-left:-8px" data-act="copystart" data-v="${k}">Copy and change</button></div></div><button data-act="startst" data-v="${k}" ${ms.length ? '' : 'disabled'}>Start</button></li>`; }).join('')}</ul>
  <h2>Coming up</h2>${[...Array(Math.min(p.days, 4)).keys()].map(i => { const ms = build(p, n + i); return `<div style="padding:12px 0;border-bottom:1px solid var(--line)"><h3>Session ${n + i + 1}, about ${minutes(ms)} min</h3><p class="soft" style="margin-bottom:0">${ms.map(m => esc(X[m.id].name)).join(', ')}</p></div>`; }).join('')}
  <h2>How it adapts</h2><p>Every six sessions you get slightly more reps or time, up to three times. With weights, it shows what you lifted last time so you can judge when to add a little. If pain rises by 2 points or more during a session, the next one gets easier.</p>
@@ -671,7 +671,7 @@ const mealList = () => { const used = {}; for (const f of all('f')) if (f.m && !
     <div style="flex-basis:100%;margin:-6px 0 0 -8px">${m.type === 'meal' ? `<button class="txt" data-act="eachamt" data-v="${m.id}">Change amounts</button>` : ''}<button class="txt" data-act="editmeal" data-v="${m.id}">Edit</button><button class="txt" data-act="sharemeal" data-v="${m.id}">Share</button></div>${ea?.id === m.id ? eachForm(m) : ''}</li>`).join('')}</ul>${L.length > few.length ? `<button class="txt" style="margin-left:-8px" data-act="allmeals">Show all ${L.length}</button>` : ''}`
     : '<p class="soft">Eat the same things often? Log them once, then tap “Save as a meal” beside that meal under Eaten. For food you cook in batches, make a recipe.</p>'}
   <div class="row" style="margin-top:12px"><button data-act="newrecipe">Make a recipe</button><button data-act="linkbox" aria-expanded="${lk}">Add from a link</button></div>
-  ${lk ? '<form data-form="link" style="margin-top:12px"><label for="mlink">Paste the link someone shared</label><input id="mlink" required autocomplete="off"><button>Open</button></form>' : ''}`; };
+  ${linkBox()}`; };
 // Changing amounts for one day only; the saved meal stays as it is
 const eachForm = m => `<div class="gear" style="padding:14px;flex-basis:100%;box-sizing:border-box">${m.items.map((t, i) => `<div style="margin-bottom:12px"><label for="ea${i}">${esc(t.name)} <span class="soft small">${esc(t.u)}</span></label><input id="ea${i}" type="number" inputmode="decimal" min="0" max="5000" step="any" enterkeyhint="done" data-in="ea" data-i="${i}" value="${esc(ea.qs[i])}"></div>`).join('')}<p class="soft small">For this time only. Use 0 to leave something out.</p><button class="go" data-act="addeach">Add to ${esc(nice(foodDay).toLowerCase())}</button><button class="txt" data-act="eachamt" data-v="">Cancel</button></div>`;
 const logMeal = (m, qs) => { const ids = [], meal = m.meal || guess(); m.items.forEach((t, i) => { const q = qs ? +qs[i] : +t.q; if (!(q > 0)) return; const x = rescale(t, q), id = newId('f') + i; ids.push(id);
@@ -698,15 +698,17 @@ const mkAdd = t => { mk.items.push(t); mk.qs.push(t.q); mk.msg = ''; food1 = nul
 /* ----- Sharing -----
    The whole recipe travels inside the link, after the #, so nothing is uploaded.
    Library ids are left out, because they only mean something on the sender's phone. */
-const pack = m => { const small = [m.type === 'recipe' ? 1 : 0, m.name, +m.servings || 1, m.grams || '', m.meal || '', m.items.map(t => [t.name, t.q, t.u, ...NUT.map(([k]) => t[k] ?? '')])];
-  return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(small)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };      // safe characters for a web address
+// Turn a list into text that's safe in a web address, and back
+const toCode = list => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(list)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromCode = code => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+const pack = m => toCode([m.type === 'recipe' ? 1 : 0, m.name, +m.servings || 1, m.grams || '', m.meal || '', m.items.map(t => [t.name, t.q, t.u, ...NUT.map(([k]) => t[k] ?? '')])]);
 const unpack = text => { try { const code = String(text).match(/#meal=([\w-]+)/)?.[1]; if (!code || code.length > 40000) return null;
-    const [rec, name, servings, grams, meal, L] = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+    const [rec, name, servings, grams, meal, L] = fromCode(code);
     return clean({x:{k:'m', type:rec ? 'recipe' : 'meal', name, servings, grams, meal, items:L.map(([name, q, u, ...v]) => ({name, q, u, ...Object.fromEntries(NUT.map(([k], i) => [k, v[i]]))}))}}).x || null; } catch { return null; } };     // same checks as a backup file
 // A shared link opened this page: show what's in it, and tidy the address
-const fromLink = () => { if (!/^#meal=/.test(location.hash)) return; const got = unpack(location.hash); history.replaceState(null, '', location.pathname); if (prof()) gd = null;
-  if (!got) return note('That shared link looks incomplete. Ask for it again.'); const {k, at, ...m} = got; openMk({...m, got:true}); render();
-  if (!prof()) note('Someone shared a recipe with you. If KeeferForge is already on your Home Screen, copy the link and use Food, then “Add from a link” there. If you’re new, follow the guide and the recipe will be waiting under Food.'); };
+const fromLink = () => { const [, kind] = location.hash.match(/^#(meal|workout|plan)=/) || []; if (!kind) return; const ok = openLink(location.hash); history.replaceState(null, '', location.pathname);
+  if (!ok) return note('That shared link looks incomplete. Ask for it again.'); if (prof()) gd = null; render(); const place = kind === 'meal' ? 'Food' : 'Plan', what = kind === 'meal' ? 'recipe' : kind;
+  if (!prof()) note(`Someone shared a ${what} with you. If KeeferForge is already on your Home Screen, copy the link and use ${place}, then “Add from a link” there. If you’re new, follow the guide and the ${what} will be waiting under ${place}.`); };
 
 // ----- Suggested amounts: where they come from, and the details behind an estimate -----
 const goalSum = () => nd.two && nd.mode ? `<h3>Training days</h3>${goalList(false)}<h3 style="margin-top:20px">Rest days</h3>${goalList(true)}` : goalList(false);
@@ -785,6 +787,57 @@ const progress = () => { const w = all('w'), wk = monday(dayOf());
 /* Draw the current tab. Values typed but not submitted are carried across. */
 let shown = '';
 /* =====================================================================
+   SECTION 6D - SHARING WORKOUTS AND PLANS
+   Like recipes, everything travels inside the link after the #:
+     #workout=  one workout: its name, moves, sets and reps
+     #plan=     goal, level, days and time, plus a list of workouts
+   Sore areas, doctor's notes, body details and weights lifted are never
+   put in a link, because those belong to the person sharing.
+   ===================================================================== */
+let sh = null;                                           // what someone shared with us: {kind, name, set, works:[{name, moves, on}], use, safe}
+let sp = null;                                           // the "share my plan" screen: {next:true, ids:{<workout id>:true}}
+// A move as a short list: [id, sets, reps or 0, seconds or 0, both sides]. And back again, with sensible limits
+const slim = ms => ms.map(m => [m.id, m.sets, m.s ? 0 : m.r, m.s || 0, m.side ? 1 : 0]);
+const within = (v, lo, hi, other) => Number.isFinite(+v) && +v >= lo ? Math.min(hi, Math.round(+v)) : other;
+const grow = L => (Array.isArray(L) ? L : []).slice(0, 60).filter(m => Array.isArray(m) && typeof m[0] === 'string' && Object.hasOwn(X, m[0])).map(([id, sets, r, s, side]) => ({id, sets:within(sets, 1, 10, 1), side:side ? 1 : 0, ...(+s > 0 ? {s:within(s, 1, 3600, 30)} : {r:within(r, 1, 3600, 10)})}));
+const workOf = w => Array.isArray(w) ? {name:String(w[0] || 'Shared workout').slice(0, 60), moves:grow(w[1]), on:true} : null;
+// Read a workout or plan link. null if it isn't one, or nothing in it can be used
+const unwork = text => { try { const [, kind, code] = String(text).match(/#(workout|plan)=([\w-]+)/) || []; if (!code || code.length > 60000) return null; const d = fromCode(code);
+    if (kind === 'workout') { const w = workOf(d); return w?.moves.length ? {kind, name:w.name, works:[w], safe:true} : null; }
+    const [focus, days, mins, lvl, L] = d, works = (Array.isArray(L) ? L : []).slice(0, 30).map(workOf).filter(w => w?.moves.length);
+    return Object.hasOwn(FOCUS, focus) ? {kind, name:'Shared plan', set:{focus, days:within(days, 2, 6, 3), mins:within(mins, 10, 60, 20), lvl:LEVELS[lvl] ? +lvl : 1}, works, use:false, safe:true} : null; } catch { return null; } };
+// Hand a link to the phone's share sheet, or copy it where there isn't one
+const sendLink = async (title, hash) => { const url = location.origin + location.pathname + hash;
+  try { if (navigator.share) await navigator.share({title, text:`${title}, from KeeferForge`, url}); else { await navigator.clipboard.writeText(url); note('Link copied. Paste it into a message.'); } } catch (e) { if (e.name !== 'AbortError') note('Couldn’t share the link. Try again.'); } };
+// Open any kind of shared link. Returns false if it isn't one of ours
+const openLink = text => { note(''); const m = unpack(text); if (m) { const {k, at, ...rest} = m; openMk({...rest, got:true}); return true; }
+  const w = unwork(text); if (!w) return false; sh = w; sp = null; cw = null; pick = false; open = null; tab = 'Plan'; shown = ''; return true; };
+const linkBox = () => lk ? '<form data-form="link" style="margin-top:12px"><label for="mlink">Paste the link someone shared</label><input id="mlink" required autocomplete="off"><button>Open</button></form>' : '';
+const tickBox = (f, on, text, i = '') => `<label class="check"><input type="checkbox" id="sh-${f}${i}" data-in="sh" data-f="${f}" data-i="${i}" ${on ? 'checked' : ''}><span>${text}</span></label>`;
+
+/* ----- Sending a plan: choose what goes in it ----- */
+const nextUp = () => { const p = prof(), n = nextNo(); return [...Array(Math.min(p.days, 4)).keys()].map(i => ({name:`${FOCUS[p.focus]} ${i + 1}`, moves:build(p, n + i)})).filter(w => w.moves.length); };
+const sendPlan = () => { const p = prof(), mineToo = all('c').filter(c => known(c.moves).length);
+  return `<section class="hero"><h1>Share my plan</h1><p>${FOCUS[p.focus]}, ${LEVELS[p.lvl][0].toLowerCase()}, ${p.days} days a week, ${p.mins} minutes.</p></section><div class="pad"><h2>Include</h2><p class="soft">Your goal, level, days and session length always go along.</p>
+  ${tickBox('next', sp.next, `<b>My next ${nextUp().length} sessions</b>, so they get the same moves, sets and reps`)}${mineToo.map(c => tickBox('id', sp.ids[c.id], `${esc(c.name)} <span class="soft">(${known(c.moves).length} moves)</span>`, c.id)).join('')}
+  <p class="soft" style="margin-top:14px">Your pain and doctor’s notes, body details, equipment and weights aren’t shared.</p><button class="go" data-act="sendplan">Share link</button><button class="txt" data-act="shcancel">Cancel</button></div>`; };
+
+/* ----- Receiving: look it over before anything is saved ----- */
+// What to warn about for one move: sore areas it can aggravate, and equipment this person hasn't listed
+const worry = (id, p) => { const e = X[id], bad = clash(e, p); return [bad.length ? `Can aggravate: ${bad.map(a => AREAS[a].toLowerCase()).join(', ')}` : '', hasFor(e, p) ? '' : `Needs ${e.eq.filter(q => !p.eq.includes(q)).map(q => EQUIP[q].toLowerCase()).join(', ') || 'different equipment'}`].filter(Boolean); };
+const kept = (w, p) => sh.safe ? w.moves.filter(m => !clash(X[m.id], p).length) : w.moves;                                     // moves left after dropping ones that can aggravate
+const sharedView = () => { const p = prof(), one = sh.kind === 'workout', sore = sh.works.some(w => w.moves.some(m => clash(X[m.id], p).length)), s = sh.set;
+  const rows = w => `<ul class="list">${w.moves.map(m => { const bad = worry(m.id, p), out = sh.safe && clash(X[m.id], p).length; return moveRow(m).replace('</span></div></li>', `</span>${out ? '<br><span class="small" style="color:var(--hot)">Left out. ' : bad.length ? '<br><span class="small" style="color:var(--hot)">' : ''}${bad.length ? esc(bad.join('. ')) + '.</span>' : ''}</div></li>`); }).join('')}</ul>`;
+  const n = sh.works.filter(w => w.on && kept(w, p).length).length, say = [n ? `Save ${one ? 'to my workouts' : `${n} ${n === 1 ? 'workout' : 'workouts'}`}` : '', sh.use ? 'change my plan' : ''].filter(Boolean).join(' and ');
+  return `<section class="hero"><h1>${esc(sh.name)}</h1><p>Shared with you. ${one ? `${kept(sh.works[0], p).length} moves, about ${minutes(kept(sh.works[0], p))} minutes.` : 'Choose what to keep.'}</p></section><div class="pad" style="padding-top:8px">
+  ${sore ? `<div class="warn" style="margin-top:14px"><p>Some moves here can aggravate your sore areas.</p>${tickBox('safe', sh.safe, 'Leave those moves out')}</div>` : ''}
+  ${s ? `<h2>Plan settings</h2><p><b>Theirs:</b> ${FOCUS[s.focus]}, ${LEVELS[s.lvl][0].toLowerCase()}, ${s.days} days a week, ${s.mins} minutes.<br><b>Yours now:</b> ${FOCUS[p.focus]}, ${LEVELS[p.lvl][0].toLowerCase()}, ${p.days} days a week, ${p.mins} minutes.</p>${tickBox('use', sh.use, 'Use their settings for my plan')}${s.lvl > p.lvl ? `<p class="soft small">Their level is harder than yours. You can change it any time under Adjust plan.</p>` : ''}<p class="soft small">Your sore areas and equipment stay as they are, and your plan is still built around them.</p>` : ''}
+  ${one ? `<h2>Moves</h2>${rows(sh.works[0])}` : sh.works.length ? `<h2>Workouts</h2>${sh.works.map((w, i) => `<div class="gear" style="padding:14px">${tickBox('on', w.on, `<b>${esc(w.name)}</b><br><span class="soft">${kept(w, p).length} moves, about ${minutes(kept(w, p))} min</span>`, i)}<details><summary>See the moves</summary>${rows(w)}</details></div>`).join('')}` : ''}
+  <button class="go" style="margin-top:18px" data-act="shsave" ${say ? '' : 'disabled'}>${say ? say[0].toUpperCase() + say.slice(1) : 'Nothing chosen'}</button>${one ? `<button style="width:100%;margin-top:10px" data-act="shstart" ${n ? '' : 'disabled'}>Start it now</button>` : ''}<button class="txt" data-act="shcancel">${one ? 'Cancel' : 'Not now'}</button></div>`; };
+// Save a workout, adding a number if that name is already used
+const keepWork = (w, i) => { const have = new Set(all('c').map(c => c.name)); let name = w.name, n = 2; while (have.has(name)) name = `${w.name} (${n++})`; save(newId('c') + i, {k:'c', at:Date.now() - i, name, moves:kept(w, prof())}); };
+
+/* =====================================================================
    SECTION 6C - GETTING STARTED GUIDE
    A checklist that opens for new people and stays in Account. Steps tick
    themselves off by looking at what's really been done on this phone.
@@ -816,7 +869,7 @@ const STEPS = [
  {t:'Set your food amounts', why:'Daily calories and protein that fit you', opt:1, done:() => !!prof()?.nut?.mode, need:1, body:() => `<p>Until you do this, the app uses the standard amounts from food labels.</p>${ol(['Open <b>About you</b> and enter your age, height, weight and sex.', 'Open <b>Suggested amounts</b> and choose whether to have them estimated or to enter your own numbers.', 'Tap <b>Save</b>. You can change them any time in Account.'])}<div class="row">${go('me', 'About you')}${go('goals', 'Suggested amounts')}</div><p class="soft" style="margin-top:14px">If a doctor or dietitian has given you amounts, use theirs.</p>`},
  {t:'Log your first food', why:'Search, scan or type it in', need:1, done:() => all('f').length > 0, body:() => `${ol(['Open the <b>Food</b> tab.', '<b>Scan barcode</b> for anything in a package. Allow the camera when asked, and check the numbers against the label.', '<b>Search</b> for everything else, such as “banana”. Pick the serving and how many.', 'Tap <b>Add to today</b>.'])}${go('food', 'Open Food', 1)}<h3 style="margin-top:24px">Save time later</h3><ul class="how"><li><b>Same breakfast every day?</b> Log it once, then tap <b>Save as a meal</b>. Next time it’s one tap.</li><li><b>Cooked a big batch?</b> Tap <b>Make a recipe</b>, add what went in, and log it by the serving.</li></ul>`},
  {t:'Do your first workout', why:'Clips, timers and weights along the way', need:1, done:() => all('w').length > 0, body:() => `${ol(['Open <b>Today</b> and tap <b>Start workout</b>.', 'Rate your pain from 0 to 10, then tap <b>Begin</b>.', 'Watch the clip and follow the steps. For weights, enter how much you lifted and how many reps you did.', 'Tap <b>Done</b> after each set. The rest timer starts by itself.', 'If a move hurts, tap <b>This hurts</b> to drop it.', 'At the end, rate your pain again and tap <b>Save workout</b>.'])}${go('workout', 'Open today’s workout', 1)}<p class="soft" style="margin-top:14px">Stop if you get sharp or worsening pain, chest pain, dizziness or trouble breathing, and get medical help if you need it.</p>`},
- {t:'Everyday tips', why:'Syncing, fixing mistakes and getting help', done:() => !!gm.tips, body:() => `<ul class="how"><li><b>If you see a Sync button at the top,</b> tap it. Google’s sign-in lasts about an hour, so you’ll sometimes need to sign in again.</li><li><b>No signal?</b> Keep logging. Changes wait on your phone until you sync.</li><li><b>Made a mistake?</b> Tap <b>Edit</b> or <b>Delete</b> beside the entry, or fix it in your sheet.</li><li><b>In your sheets,</b> leave the KeeferForge ID column alone. It’s how the app matches each row.</li><li><b>Updates</b> arrive by themselves. If something looks out of date, close the app fully and open it again.</li><li><b>Light or dark,</b> meal names, equipment and this guide are all under <b>Account</b>.</li><li><b>Stuck?</b> Email <a href="mailto:KeeferForge@gmail.com">KeeferForge@gmail.com</a>.</li></ul>`}];
+ {t:'Everyday tips', why:'Syncing, fixing mistakes and getting help', done:() => !!gm.tips, body:() => `<ul class="how"><li><b>If you see a Sync button at the top,</b> tap it. Google’s sign-in lasts about an hour, so you’ll sometimes need to sign in again.</li><li><b>No signal?</b> Keep logging. Changes wait on your phone until you sync.</li><li><b>Made a mistake?</b> Tap <b>Edit</b> or <b>Delete</b> beside the entry, or fix it in your sheet.</li><li><b>In your sheets,</b> leave the KeeferForge ID column alone. It’s how the app matches each row.</li><li><b>Share</b> workouts and plans from the Plan tab, and meals and recipes from the Food tab. You send a link, and nothing private goes with it.</li><li><b>Updates</b> arrive by themselves. If something looks out of date, close the app fully and open it again.</li><li><b>Light or dark,</b> meal names, equipment and this guide are all under <b>Account</b>.</li><li><b>Stuck?</b> Email <a href="mailto:KeeferForge@gmail.com">KeeferForge@gmail.com</a>.</li></ul>`}];
 const gdDone = () => STEPS.filter(s => s.done()).length, gdNext = () => STEPS.findIndex(s => !s.done()) + 1;                        // the first unfinished step, or 0
 const gdSum = () => gdDone() === STEPS.length ? 'All done. Open it any time' : `${gdDone()} of ${STEPS.length} steps done`;
 
@@ -838,7 +891,7 @@ const gdCard = () => who || gm.hide || !GOOGLE.client || (g.food && g.work) ? ''
 const render = () => {
   if (!ready) return;
   if (!prof() && !draft) draft = {...blank, areas:[], eq:[], skip:[], flags:[], openS:['a-google','why','goal','lvl','gear','safe'], fresh:1};       // first visit: start setup
-  const key = gd != null ? 'guide' + gd + (gd ? '' : gdDone()) : draft ? 'setup' + who + (draft.view || '') : tab + (mk ? 'mk' + (mk.id || '') + mk.type + mk.items.length : '') + (ea?.id || '') + (open || '') + foodDay + (edit || '') + (food1?.id || '') + own + !!nd + (nd?.mode || '') + (cw ? 'cw' : '') + pick + who, same = key === shown, typed = {}, focus = document.activeElement?.id;
+  const key = gd != null ? 'guide' + gd + (gd ? '' : gdDone()) : draft ? 'setup' + who + (draft.view || '') : tab + (mk ? 'mk' + (mk.id || '') + mk.type + mk.items.length : '') + (ea?.id || '') + (open || '') + foodDay + (edit || '') + (food1?.id || '') + own + !!nd + (nd?.mode || '') + (cw ? 'cw' : '') + (sh ? 'sh' : sp ? 'sp' : '') + pick + who, same = key === shown, typed = {}, focus = document.activeElement?.id;
   if (same) document.querySelectorAll('#view input[id],#view textarea[id],#view select[id]').forEach(i => { typed[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
   $('#view').innerHTML = gd != null ? guide() : tripBar() + (draft ? setup() : {Today:today, Plan:plan, Moves:moves, Food:food, Progress:progress, Account:account}[tab]());
   if (same) { for (const id in typed) { const i = document.getElementById(id); if (i) i.type === 'checkbox' ? i.checked = typed[id] : i.type !== 'file' && (i.value = typed[id]); } if (focus) document.getElementById(focus)?.focus({preventScroll:true}); }
@@ -926,7 +979,7 @@ const ACT = {
   savecw: () => { save(cw.id || newId('c'), {k:'c', at:cw.id ? items[cw.id].at : Date.now(), name:cw.name.trim() || 'My workout', moves:cw.moves}); cw = null; },
   startcw: v => begin(items[v].name, known(items[v].moves)), startst: v => begin(v, starter(preset(v))),
   // People sharing the account
-  person: v => { who = v; try { localStorage.setItem('keeferforge-who', v); } catch {} mk = null; ea = null; undo = null; cw = null; edit = null; food1 = null; nd = null; mf = null; draft = null; tab = 'Today'; },
+  person: v => { who = v; try { localStorage.setItem('keeferforge-who', v); } catch {} mk = null; ea = null; undo = null; sh = null; sp = null; cw = null; edit = null; food1 = null; nd = null; mf = null; draft = null; tab = 'Today'; },
   delperson: (v, b) => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to delete everything for ' + nameOf(who); return false; } const id = who; ACT.person(''); for (const k of Object.keys(items)) if (k === id || items[k]?.who === id) put(k, null); },
   swap: () => { asFig = !asFig; },                       // video or figure on a move's page
   example: () => { draft.text = 'My doctor says my posture is what’s bothering my back'; $('#say').value = draft.text; draft.areas = readNote(draft.text); draft.focus = 'posture'; },
@@ -960,13 +1013,18 @@ const ACT = {
     if (mk) { mkAdd({name:f.name, q, u:l, f:f.id, i:+food1.i, ...worth(f, q, food1.i)}); return false; }                // building a meal or recipe
     undo = null;
     save(edit || newId('f'), {k:'f', day:old?.day || foodDay, at:old?.at || Date.now(), name:f.name, meal:$('#fmeal').value, note:$('#fnote').value.trim(), f:f.id, q, i:+food1.i, amt:amtOf(q, l), ...(f.recipe ? {m:f.id.slice(2)} : {}), ...worth(f, q, food1.i)}); food1 = null; edit = null; fq = ''; shown = ''; keepY(); return false; },
+  // Sharing workouts and plans
+  sharecw: v => { sendLink(items[v].name, '#workout=' + toCode([items[v].name, slim(known(items[v].moves))])); return false; }, sharetoday: () => { const p = prof(); sendLink(FOCUS[p.focus] + ' workout', '#workout=' + toCode([FOCUS[p.focus], slim(build(p, nextNo()))])); return false; },
+  shareplan: () => { sp = {next:true, ids:{}}; }, sendplan: () => { const p = prof(), works = [...(sp.next ? nextUp() : []), ...all('c').filter(c => sp.ids[c.id]).map(c => ({name:c.name, moves:known(c.moves)}))]; sendLink('My workout plan', '#plan=' + toCode([p.focus, p.days, p.mins, p.lvl, works.map(w => [w.name, slim(w.moves)])])).then(() => { sp = null; render(); }); return false; },
+  shcancel: () => { sh = null; sp = null; }, shstart: () => { const w = sh.works[0], ms = kept(w, prof()); sh = null; begin(w.name, ms); },
+  shsave: () => { const p = prof(), L = sh.works.filter(w => w.on && kept(w, p).length), used = sh.use; L.forEach(keepWork); if (used) setProf(sh.set); sh = null; shown = ''; render(); note([L.length ? `Saved under My workouts.` : '', used ? 'Your plan now uses their settings.' : ''].join(' ').trim()); const said = $('#note').textContent; setTimeout(() => { if ($('#note').textContent === said) note(''); }, 6000); return false; },
   // Saved meals and recipes. A meal logs at once; a recipe asks how much
   addmeal: v => { const m = items[v]; if (!m) return; if (m.type === 'recipe') { food1 = {id:'r-' + v, q:1, i:0}; edit = null; own = false; prod = null; undo = null; keepY(); $('.pickfood')?.scrollIntoView({block:'center'}); return false; } logMeal(m); shown = ''; keepY(); $('#undo')?.scrollIntoView({block:'center'}); return false; },
   eachamt: v => { ea = v && ea?.id !== v ? {id:v, qs:items[v].items.map(t => t.q)} : null; shown = ''; keepY(); return false; }, addeach: () => { logMeal(items[ea.id], ea.qs); shown = ''; keepY(); $('#undo')?.scrollIntoView({block:'center'}); return false; },
   undomeal: () => { for (const id of undo.ids) put(id, null); undo = null; shown = ''; keepY(); return false; }, allmeals: () => { allm = true; keepY(); return false; },
   keepmeal: v => { openMk({meal:v, items:all('f').filter(f => f.day === foodDay && f.meal === v).sort((a, b) => a.at - b.at).map(itemOf)}); }, newrecipe: () => { openMk({type:'recipe'}); }, editmeal: v => { openMk({...JSON.parse(JSON.stringify(items[v])), id:v}); },
   linkbox: () => { lk = !lk; keepY(); $('#mlink')?.focus(); return false; },
-  sharemeal: async v => { const m = items[v], url = location.origin + location.pathname + '#meal=' + pack(m); try { if (navigator.share) await navigator.share({title:m.name, text:`${m.name}, from KeeferForge`, url}); else { await navigator.clipboard.writeText(url); note('Link copied. Paste it into a message.'); } } catch (e) { if (e.name !== 'AbortError') note('Couldn’t share the link. Try again.'); } },
+  sharemeal: v => { sendLink(items[v].name, '#meal=' + pack(items[v])); return false; },
   mktype: v => { mk.type = v; if (v === 'recipe' && !(+mk.servings > 1)) mk.servings = 4; shown = ''; keepY(); return false; }, mkdrop: v => { mk.items.splice(+v, 1); mk.qs.splice(+v, 1); shown = ''; keepY(); return false; }, stopmk: () => { mk = null; food1 = null; own = false; prod = null; fq = ''; },
   savemk: () => { const name = String(mk.name).trim(), rec = mk.type === 'recipe', bad = !name ? 'Give it a name first.' : !mk.items.length ? 'Add at least one food first.' : rec && !(+mk.servings > 0) ? 'Enter how many servings it makes.' : mk.qs.some(q => !(+q > 0)) ? 'Every amount needs to be more than 0. Use Remove to take a food out.' : '';
     if (bad) { mk.msg = bad; keepY(); return false; }
@@ -1030,6 +1088,7 @@ document.addEventListener('input', ev => { const i = ev.target, k = i.dataset.in
   if (k === 'gear') { gearSet(i.dataset.i, i.dataset.f, i.value); $(`#g-${i.dataset.i}-say`).textContent = gearSay(draft, i.dataset.i); $(`#sum-g-${i.dataset.i}`).textContent = rangeOf(draft, i.dataset.i); const all = $('#sum-gear'); if (all) all.textContent = gearSum(draft); }
   if (k === 'fq') { fq = i.value; $('#fhits').innerHTML = foodHits(); }
   if (k === 'pf') { food1[i.dataset.f] = i.value; $('#pfacts').innerHTML = facts(worth(foodBy(food1.id), food1.q, food1.i)); }
+  if (k === 'sh') { const f = i.dataset.f, v = i.checked; if (f === 'next') sp.next = v; else if (f === 'id') sp.ids[i.dataset.i] = v; else { if (f === 'on') sh.works[+i.dataset.i].on = v; else sh[f] = v; const inside = [...document.querySelectorAll('#view details')].map(d => d.open); keepY(); document.querySelectorAll('#view details').forEach((d, n) => { d.open = inside[n]; }); } }
   if (k === 'mk') { const f = i.dataset.f, n = +i.dataset.i; if (f === 'q') { mk.qs[n] = i.value; const t = mk.items[n]; if (+i.value > 0 && t.cal !== '' && t.cal != null) $('#mkc' + n).textContent = num(rescale(t, +i.value).cal); } else mk[f] = i.value; mk.msg = ''; $('#view .warn')?.remove(); const box = $('#mktot'); if (box) box.innerHTML = mkTotal(); }
   if (k === 'ea') ea.qs[+i.dataset.i] = i.value;
   if (k === 'nd') { const f = i.dataset.f, v = +i.value || '';
@@ -1050,7 +1109,7 @@ document.addEventListener('input', ev => { const i = ev.target, k = i.dataset.in
 document.addEventListener('submit', ev => { ev.preventDefault(); const val = id => $('#' + id).value.trim();
   if (ev.target.dataset.form === 'code') { const code = tidy(val('scancode')); if (!code) return scanSay('That number doesn’t look right. Type every digit under the barcode, including the small ones at each end.'); closeScan(); lookUp(code); return; }
   if (ev.target.dataset.form === 'prod') { if (val('pr-name') && val('pr-size')) saveProd(val); return; }
-  if (ev.target.dataset.form === 'link') { const got = unpack(val('mlink')); if (!got) return note('That doesn’t look like a KeeferForge recipe link. Copy the whole link and try again.'); note(''); const {k, at, ...m} = got; lk = false; openMk({...m, got:true}); render(); return; }
+  if (ev.target.dataset.form === 'link') { if (!openLink(val('mlink'))) return note('That doesn’t look like a KeeferForge link. Copy the whole link and try again.'); note(''); lk = false; render(); return; }
   if (ev.target.dataset.form === 'food') { if (!val('fname')) return; const old = edit && items[edit], v = Object.fromEntries(NUT.map(([n]) => [n, val('f-' + n) === '' ? '' : Math.max(0, +val('f-' + n))]));
     if (v.cal === '' && v.pro !== '' && v.carb !== '' && v.fat !== '') v.cal = Math.round(v.pro * 4 + v.carb * 4 + v.fat * 9);     // work out calories from the three macros
     if (mk) { mkAdd({name:val('fname'), q:1, u:val('famt'), ...v}); return; }                               // building a meal or recipe
@@ -1426,10 +1485,10 @@ const saveProd = val => { const old = items[mine('b-' + prod.code)]; save(mine('
 const LEFT = 'keeferforge-left';
 const hot = { snapshot: f => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') try { sessionStorage.setItem(LEFT, JSON.stringify({at:Date.now(), today:dayOf(), d:f()})); } catch {} }) };
 try { const l = JSON.parse(sessionStorage.getItem(LEFT)); if (l && Date.now() - l.at < 216e5) { hot.data = l.d; if (l.today !== dayOf()) hot.data.foodDay = dayOf(); } } catch {}
-hot?.snapshot?.(() => ({tab, draft, open, foodDay, edit, W, cw, pick, find, fq, food1, prod:prod?.load ? null : prod, own, nd, mf, mk, gd, trip, accOpen, form:Object.fromEntries([...document.querySelectorAll('#view form input,#view form select,#wnote')].map(i => [i.id, i.value]))}));
+hot?.snapshot?.(() => ({tab, draft, open, foodDay, edit, W, cw, pick, find, fq, food1, prod:prod?.load ? null : prod, own, nd, mf, mk, sh, gd, trip, accOpen, form:Object.fromEntries([...document.querySelectorAll('#view form input,#view form select,#wnote')].map(i => [i.id, i.value]))}));
 // Fetch a data file beside this page; null if it can't be reached
 const load = async f => { try { const a = await fetch(f); return a.ok ? await a.json() : null; } catch { return null; } };
-const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, prod = null, own = false, nd = null, mf = null, mk = null, gd = null, trip = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
+const boot = async d => { wear(); if (d?.tab) { ({tab, draft, open, foodDay, edit, W, cw = null, pick = false, find = find, fq = '', food1 = null, prod = null, own = false, nd = null, mf = null, mk = null, sh = null, gd = null, trip = null, accOpen = []} = d); if (W && (!W.sets || W.did.some(x => typeof x === 'string'))) W = null; }
   EX.forEach(adopt);
   const [core, written, drawing] = await Promise.all(['core.json', 'written.json', 'body.json'].map(load));
   (core || []).forEach(e => admit(e)); (written || []).forEach(e => admit(e, 1)); BODY = drawing; for (const id in RECHECK) if (X[id]) X[id].not = RECHECK[id]; indexAll();
